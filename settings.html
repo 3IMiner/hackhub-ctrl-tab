@@ -252,6 +252,26 @@
     </div>
     <div class="row">
       <div class="row-main">
+        <div class="row-label" data-i18n="previewL">Show window previews</div>
+        <div class="row-sub" data-i18n="previewD">Show a thumbnail of each window in the switcher instead of just its app icon</div>
+      </div>
+      <label class="ct-switch-label">
+        <input type="checkbox" class="ct-switch-input" role="switch" data-setting="showPreviews" aria-label="Show window previews" data-i18n-aria="previewL">
+        <span class="ct-switch" aria-hidden="true"><span class="ct-knob"></span></span>
+      </label>
+    </div>
+    <div class="row">
+      <div class="row-main">
+        <div class="row-label" data-i18n="deskL">Return to desktop</div>
+        <div class="row-sub" data-i18n="deskD">Minimize all open in-game windows to show the desktop; press the shortcut again to restore them</div>
+      </div>
+      <label class="ct-switch-label">
+        <input type="checkbox" class="ct-switch-input" role="switch" data-setting="showDesktop" aria-label="Return to desktop" data-i18n-aria="deskL">
+        <span class="ct-switch" aria-hidden="true"><span class="ct-knob"></span></span>
+      </label>
+    </div>
+    <div class="row">
+      <div class="row-main">
         <div class="row-label" data-i18n="hotkeyL">Switch shortcut</div>
         <div class="row-sub" data-i18n="hotkeyD">Hold to cycle through windows, release the modifier to confirm, Esc to cancel</div>
       </div>
@@ -260,12 +280,22 @@
         <button type="button" class="link-btn" id="resetHotkeyBtn" title="Restore the default shortcut Ctrl+Tab" data-i18n-title="resetTitle" data-i18n="reset">Reset to default</button>
       </div>
     </div>
+    <div class="row">
+      <div class="row-main">
+        <div class="row-label" data-i18n="deskHotkeyL">Return-to-desktop shortcut</div>
+        <div class="row-sub" data-i18n="deskHotkeyD">Press once to minimize all windows; press again to restore them. Click the button to record a new shortcut.</div>
+      </div>
+      <div class="hotkey-control">
+        <button type="button" class="hotkey-btn" id="desktopHotkeyBtn" aria-label="Return-to-desktop shortcut, click and then press the new key combination" data-i18n-aria="deskHotkeyAria"></button>
+        <button type="button" class="link-btn" id="resetDesktopHotkeyBtn" title="Restore the default shortcut Alt+D" data-i18n-title="deskResetTitle" data-i18n="reset">Reset to default</button>
+      </div>
+    </div>
   </div>
   <div class="status-line">
     <span class="msg" id="msg" data-i18n="idle">Click the shortcut button to record a new combination. Changes apply and save immediately.</span>
   </div>
   <div class="hint" data-i18n="hint">The shortcut must include at least one of Ctrl / Alt / Win, or use F1–F12; Shift is optional. A single regular key or a modifier-only combination is not supported.</div>
-  <div class="hint" data-i18n="reserved">Alt+Tab, Win+D and Win+Tab are reserved by the system and cannot be used as the switch shortcut.</div>
+  <div class="hint" data-i18n="reserved">Alt+Tab, Win+D and Win+Tab are reserved by the system and cannot be used as shortcuts.</div>
 </div>
 
 <script src="i18n.js"></script>
@@ -286,7 +316,10 @@
     enabled: true,
     showOverlay: true,
     includeMinimized: true,
-    hotkey: "Ctrl+Tab"
+    showPreviews: true,
+    showDesktop: true,
+    hotkey: "Ctrl+Tab",
+    desktopHotkey: "Alt+D"
   };
   var MODIFIER_LABELS = { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win" };
 
@@ -415,7 +448,10 @@
     enabled: DEFAULTS.enabled,
     showOverlay: DEFAULTS.showOverlay,
     includeMinimized: DEFAULTS.includeMinimized,
-    hotkey: DEFAULTS.hotkey
+    showPreviews: DEFAULTS.showPreviews,
+    showDesktop: DEFAULTS.showDesktop,
+    hotkey: DEFAULTS.hotkey,
+    desktopHotkey: DEFAULTS.desktopHotkey
   };
   var bridgeLoaded = false;
   var retryTimer = null;
@@ -436,9 +472,10 @@
   }
 
   function getSetting(key) {
-    if (key === "hotkey") {
-      var hk = parseHotkey(store.hotkey);
-      return hk && isValidHotkey(hk) ? formatHotkey(hk) : DEFAULTS.hotkey;
+    if (key === "hotkey" || key === "desktopHotkey") {
+      var hk = parseHotkey(store[key]);
+      var def = key === "hotkey" ? DEFAULTS.hotkey : DEFAULTS.desktopHotkey;
+      return hk && isValidHotkey(hk) ? formatHotkey(hk) : def;
     }
     return store[key] !== false;
   }
@@ -472,11 +509,18 @@
     store.enabled = values.enabled !== false;
     store.showOverlay = values.showOverlay !== false;
     store.includeMinimized = values.includeMinimized !== false;
+    store.showPreviews = values.showPreviews !== false;
+    store.showDesktop = values.showDesktop !== false;
     var hk = parseHotkey(values.hotkey);
     store.hotkey = hk && isValidHotkey(hk) ? formatHotkey(hk) : DEFAULTS.hotkey;
-    if (!recording) {
-      currentHotkey = store.hotkey;
-      renderHotkeyChips(currentHotkey);
+    var dhk = parseHotkey(values.desktopHotkey);
+    store.desktopHotkey = dhk && isValidHotkey(dhk) ? formatHotkey(dhk) : DEFAULTS.desktopHotkey;
+    for (var rk in keyRecorders) {
+      var rec = keyRecorders[rk];
+      if (rec && !rec.recording) {
+        rec.current = store[rec.settingKey];
+        renderHotkeyChips(rec, rec.current);
+      }
     }
     var switches = document.querySelectorAll(".ct-switch-input[data-setting]");
     for (var i = 0; i < switches.length; i++) {
@@ -490,12 +534,11 @@
     }
   }
 
-  var msgEl, hotkeyBtn, resetBtn, bridgeWarn;
-  var recording = false;
-  var currentHotkey = DEFAULTS.hotkey;
+  var msgEl, bridgeWarn;
+  var keyRecorders = {};
+  var activeRecorder = null;
   var msgTimer = null;
   var savedTimer = null;
-  var heldMods = null;
 
   function applyStaticText() {
     var nodes = document.querySelectorAll("[data-i18n]");
@@ -523,8 +566,8 @@
     document.documentElement.lang = langTag;
     document.documentElement.dir = I18N.isRtl(code) ? "rtl" : "ltr";
     applyStaticText();
-    if (recording) {
-      renderRecordingPreview(heldMods);
+    if (activeRecorder) {
+      renderRecordingPreview(activeRecorder, activeRecorder.heldMods);
     } else if (msgEl) {
       if (msgTimer) { clearTimeout(msgTimer); msgTimer = null; }
       setMsg(t("idle"), "");
@@ -545,7 +588,7 @@
       }, 2600);
     } else if (kind === "err") {
       msgTimer = setTimeout(function () {
-        if (msgEl && !recording) {
+        if (msgEl && !activeRecorder) {
           msgEl.textContent = t("idle");
           msgEl.className = "msg";
         }
@@ -557,34 +600,34 @@
     if (bridgeWarn) bridgeWarn.style.display = "block";
   }
 
-  function renderHotkeyChips(combo) {
-    if (!hotkeyBtn) return;
-    hotkeyBtn.classList.remove("recording");
-    hotkeyBtn.innerHTML = "";
+  function renderHotkeyChips(rec, combo) {
+    if (!rec || !rec.btn) return;
+    rec.btn.classList.remove("recording");
+    rec.btn.innerHTML = "";
     var parts = splitCombo(combo);
     for (var i = 0; i < parts.length; i++) {
       if (i > 0) {
         var plus = document.createElement("span");
         plus.className = "plus";
         plus.textContent = "+";
-        hotkeyBtn.appendChild(plus);
+        rec.btn.appendChild(plus);
       }
       var kbd = document.createElement("kbd");
       kbd.textContent = parts[i];
-      hotkeyBtn.appendChild(kbd);
+      rec.btn.appendChild(kbd);
     }
   }
 
-  function renderRecordingPreview(mods) {
-    if (!hotkeyBtn) return;
-    heldMods = mods ? {
+  function renderRecordingPreview(rec, mods) {
+    if (!rec || !rec.btn) return;
+    rec.heldMods = mods ? {
       ctrl: !!mods.ctrl,
       alt: !!mods.alt,
       shift: !!mods.shift,
       meta: !!mods.meta
     } : null;
-    hotkeyBtn.classList.add("recording");
-    hotkeyBtn.innerHTML = "";
+    rec.btn.classList.add("recording");
+    rec.btn.innerHTML = "";
     var parts = [];
     if (mods && mods.ctrl) parts.push("Ctrl");
     if (mods && mods.alt) parts.push("Alt");
@@ -595,17 +638,17 @@
         var plus = document.createElement("span");
         plus.className = "plus";
         plus.textContent = "+";
-        hotkeyBtn.appendChild(plus);
+        rec.btn.appendChild(plus);
       }
       var kbd = document.createElement("kbd");
       kbd.textContent = parts[i];
-      hotkeyBtn.appendChild(kbd);
+      rec.btn.appendChild(kbd);
     }
     if (parts.length > 0) {
       var plus2 = document.createElement("span");
       plus2.className = "plus";
       plus2.textContent = "+";
-      hotkeyBtn.appendChild(plus2);
+      rec.btn.appendChild(plus2);
     }
     var prompt = document.createElement("span");
     prompt.className = "prompt";
@@ -614,30 +657,43 @@
     blink.className = "blink";
     blink.textContent = "…";
     prompt.appendChild(blink);
-    hotkeyBtn.appendChild(prompt);
+    rec.btn.appendChild(prompt);
   }
 
-  function startRecording() {
-    recording = true;
-    renderRecordingPreview(null);
+  function startRecording(rec) {
+    if (!rec) return;
+    if (activeRecorder && activeRecorder !== rec) stopRecording(activeRecorder);
+    activeRecorder = rec;
+    rec.recording = true;
+    renderRecordingPreview(rec, null);
     setMsg(t("recording"), "");
-    try { hotkeyBtn.focus(); } catch (e) {}
+    try { rec.btn.focus(); } catch (e) {}
   }
 
-  function stopRecording() {
-    recording = false;
-    heldMods = null;
-    renderHotkeyChips(currentHotkey);
+  function stopRecording(rec) {
+    if (!rec) return;
+    rec.recording = false;
+    rec.heldMods = null;
+    if (activeRecorder === rec) activeRecorder = null;
+    renderHotkeyChips(rec, rec.current);
+  }
+
+  function shakeRecorder(rec) {
+    if (!rec || !rec.btn) return;
+    rec.btn.classList.remove("shake");
+    void rec.btn.offsetWidth;
+    rec.btn.classList.add("shake");
   }
 
   function onRecordKeyDown(e) {
-    if (!recording) return;
+    var rec = activeRecorder;
+    if (!rec) return;
     e.preventDefault();
     e.stopPropagation();
 
     var key = e.key || "";
     if (key === "Escape" || e.code === "Escape") {
-      stopRecording();
+      stopRecording(rec);
       setMsg(t("cancelled"), "");
       return;
     }
@@ -645,57 +701,61 @@
     if (key === "Control" || key === "Alt" || key === "Shift" || key === "Meta" || key === "OS" ||
         e.code === "ControlLeft" || e.code === "ControlRight" || e.code === "AltLeft" || e.code === "AltRight" ||
         e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "MetaLeft" || e.code === "MetaRight") {
-      renderRecordingPreview({ ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+      renderRecordingPreview(rec, { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
       return;
     }
 
     var token = keyTokenFromEvent(e);
     var hk = { ctrl: !!e.ctrlKey, alt: !!e.altKey, shift: !!e.shiftKey, meta: !!e.metaKey, key: token };
     if (!token) {
-      hotkeyBtn.classList.remove("shake");
-      void hotkeyBtn.offsetWidth;
-      hotkeyBtn.classList.add("shake");
+      shakeRecorder(rec);
       setMsg(t("unsupported"), "err");
-      renderRecordingPreview({ ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+      renderRecordingPreview(rec, { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
       return;
     }
     if (isReservedHotkey(hk)) {
-      hotkeyBtn.classList.remove("shake");
-      void hotkeyBtn.offsetWidth;
-      hotkeyBtn.classList.add("shake");
+      shakeRecorder(rec);
       setMsg(t("reserved"), "err");
-      renderRecordingPreview({ ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+      renderRecordingPreview(rec, { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
       return;
     }
     if (!isValidHotkey(hk)) {
-      hotkeyBtn.classList.remove("shake");
-      void hotkeyBtn.offsetWidth;
-      hotkeyBtn.classList.add("shake");
+      shakeRecorder(rec);
       setMsg(t("needMod"), "err");
-      renderRecordingPreview({ ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+      renderRecordingPreview(rec, { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
       return;
     }
 
     var combo = formatHotkey(hk);
-    if (setSetting("hotkey", combo)) {
-      currentHotkey = combo;
-      recording = false;
-      heldMods = null;
-      renderHotkeyChips(combo);
+    var otherKey = rec.settingKey === "hotkey" ? "desktopHotkey" : "hotkey";
+    if (combo === getSetting(otherKey)) {
+      shakeRecorder(rec);
+      setMsg(t("duplicate"), "err");
+      renderRecordingPreview(rec, { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+      return;
+    }
+    if (setSetting(rec.settingKey, combo)) {
+      rec.current = combo;
+      rec.recording = false;
+      rec.heldMods = null;
+      activeRecorder = null;
+      renderHotkeyChips(rec, combo);
       setMsg(t("saved", { combo: combo.replace(/\+/g, " + ") }), "ok");
     } else {
-      recording = false;
-      heldMods = null;
-      renderHotkeyChips(currentHotkey);
+      rec.recording = false;
+      rec.heldMods = null;
+      activeRecorder = null;
+      renderHotkeyChips(rec, rec.current);
     }
   }
 
   function onRecordKeyUp(e) {
-    if (!recording) return;
+    var rec = activeRecorder;
+    if (!rec) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.key === "Control" || e.key === "Alt" || e.key === "Shift" || e.key === "Meta") {
-      renderRecordingPreview({ ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+      renderRecordingPreview(rec, { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
     }
   }
 
@@ -717,34 +777,53 @@
     }
   }
 
+  function makeRecorder(settingKey, btnId, resetId) {
+    var rec = {
+      settingKey: settingKey,
+      defaultCombo: settingKey === "hotkey" ? DEFAULTS.hotkey : DEFAULTS.desktopHotkey,
+      btn: document.getElementById(btnId),
+      resetBtn: document.getElementById(resetId),
+      current: DEFAULTS[settingKey],
+      recording: false,
+      heldMods: null
+    };
+    keyRecorders[settingKey] = rec;
+    return rec;
+  }
+
+  function initRecorder(rec) {
+    if (!rec || !rec.btn) return;
+    rec.current = getSetting(rec.settingKey);
+    var parsed = parseHotkey(rec.current);
+    if (!parsed || !isValidHotkey(parsed)) rec.current = rec.defaultCombo;
+    renderHotkeyChips(rec, rec.current);
+    rec.btn.addEventListener("click", function (e) {
+      e.preventDefault();
+      if (!rec.recording) startRecording(rec);
+    });
+    if (rec.resetBtn) {
+      rec.resetBtn.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        stopRecording(rec);
+        if (setSetting(rec.settingKey, rec.defaultCombo)) {
+          rec.current = rec.defaultCombo;
+          renderHotkeyChips(rec, rec.current);
+          setMsg(t("restored", { combo: rec.defaultCombo.replace(/\+/g, " + ") }), "ok");
+        }
+      });
+    }
+  }
+
   function init() {
     msgEl = document.getElementById("msg");
-    hotkeyBtn = document.getElementById("hotkeyBtn");
-    resetBtn = document.getElementById("resetHotkeyBtn");
     bridgeWarn = document.getElementById("bridgeWarn");
 
     applyLocale("en");
     initToggles();
 
-    currentHotkey = getSetting("hotkey");
-    var parsed = parseHotkey(currentHotkey);
-    if (!parsed || !isValidHotkey(parsed)) currentHotkey = DEFAULTS.hotkey;
-    renderHotkeyChips(currentHotkey);
-
-    hotkeyBtn.addEventListener("click", function (e) {
-      e.preventDefault();
-      if (!recording) startRecording();
-    });
-    resetBtn.addEventListener("click", function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      recording = false;
-      if (setSetting("hotkey", DEFAULTS.hotkey)) {
-        currentHotkey = DEFAULTS.hotkey;
-        renderHotkeyChips(currentHotkey);
-        setMsg(t("restored", { combo: DEFAULTS.hotkey.replace(/\+/g, " + ") }), "ok");
-      }
-    });
+    initRecorder(makeRecorder("hotkey", "hotkeyBtn", "resetHotkeyBtn"));
+    initRecorder(makeRecorder("desktopHotkey", "desktopHotkeyBtn", "resetDesktopHotkeyBtn"));
 
     document.addEventListener("keydown", onRecordKeyDown, true);
     document.addEventListener("keyup", onRecordKeyUp, true);
@@ -753,7 +832,7 @@
 
     // Keep the UI in sync if another tab/window changes the same setting store.
     window.addEventListener("focus", function () {
-      if (recording) return;
+      if (activeRecorder) return;
       requestValues();
     });
   }
@@ -764,13 +843,14 @@
     if (d.type === "values") {
       applyValues(d.values);
     } else if (d.type === "saved") {
-      if (d.key === "hotkey") {
+      if (d.key === "hotkey" || d.key === "desktopHotkey") {
         var hk = parseHotkey(d.value);
         if (hk && isValidHotkey(hk)) {
-          store.hotkey = formatHotkey(hk);
-          if (!recording) {
-            currentHotkey = store.hotkey;
-            renderHotkeyChips(currentHotkey);
+          store[d.key] = formatHotkey(hk);
+          var rec = keyRecorders[d.key];
+          if (rec && !rec.recording) {
+            rec.current = store[d.key];
+            renderHotkeyChips(rec, rec.current);
           }
         }
       } else if (typeof store[d.key] === "boolean") {
@@ -779,6 +859,7 @@
     } else if (d.type === "error") {
       if (d.code === "invalid_hotkey") setMsg(t("invalidHotkey"), "err");
       else if (d.code === "reserved_hotkey") setMsg(t("reserved"), "err");
+      else if (d.code === "duplicate_hotkey") setMsg(t("duplicate"), "err");
       else if (d.code === "unknown_setting") setMsg(t("unknownSetting"), "err");
       else setMsg(t("saveFailed", { message: d.message || t("saveFailedGeneric") }), "err");
       requestValues();

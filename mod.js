@@ -48,10 +48,11 @@ const MOD_TAG = "[hackhub-ctrl-tab]";
 const OVERLAY_ID = "hh-ctrl-tab-switcher";
 const STYLE_ID = "hh-ctrl-tab-switcher-style";
 const GLOBAL_FLAG = "__HH_CTRL_TAB_MOD__";
-const VERSION = "1.0.2";
+const VERSION = "1.3.0";
 const DEFAULT_HOTKEY = "Ctrl+Tab";
+const DEFAULT_DESKTOP_HOTKEY = "Alt+D";
 const SETTINGS_MSG_SOURCE = "hh-ctrl-tab-settings";
-const SETTING_KEYS = ["enabled", "showOverlay", "includeMinimized", "hotkey"];
+const SETTING_KEYS = ["enabled", "showOverlay", "includeMinimized", "showPreviews", "showDesktop", "hotkey", "desktopHotkey"];
 
 const KNOWN_THEMES = ["doors", "pearos", "rabbitos"];
 const THEME_NAMES = { doors: "Doors (Windows 11)", pearos: "PearOS (macOS)", rabbitos: "RabbitOS (Linux)" };
@@ -333,6 +334,12 @@ function getHotkey() {
   return parseHotkey(DEFAULT_HOTKEY);
 }
 
+function getDesktopHotkey() {
+  const parsed = parseHotkey(cfg("desktopHotkey", DEFAULT_DESKTOP_HOTKEY));
+  if (parsed && isValidHotkey(parsed)) return parsed;
+  return parseHotkey(DEFAULT_DESKTOP_HOTKEY);
+}
+
 function hotkeyMatchesEvent(hk, e) {
   if (!hk) return false;
   if (!!e.ctrlKey !== !!hk.ctrl) return false;
@@ -410,7 +417,10 @@ function settingsSnapshot() {
     enabled: cfg("enabled", true) !== false,
     showOverlay: cfg("showOverlay", true) !== false,
     includeMinimized: cfg("includeMinimized", true) !== false,
+    showPreviews: cfg("showPreviews", true) !== false,
+    showDesktop: cfg("showDesktop", true) !== false,
     hotkey: formatHotkey(getHotkey()),
+    desktopHotkey: formatHotkey(getDesktopHotkey()),
     locale: currentLocale,
     ui: uiTokens(),
   };
@@ -438,7 +448,7 @@ function onSettingsMessage(e) {
       return;
     }
     try {
-      if (key === "hotkey") {
+      if (key === "hotkey" || key === "desktopHotkey") {
         const hk = parseHotkey(data.value);
         if (!hk || !isValidHotkey(hk)) {
           const reserved = !!(hk && isReservedHotkey(hk));
@@ -451,9 +461,14 @@ function onSettingsMessage(e) {
           return;
         }
         const combo = formatHotkey(hk);
+        const other = key === "hotkey" ? formatHotkey(getDesktopHotkey()) : formatHotkey(getHotkey());
+        if (combo === other) {
+          reply({ type: "error", key, message: "duplicate hotkey", code: "duplicate_hotkey" });
+          return;
+        }
         SettingsApi.set(key, combo);
         reply({ type: "saved", key, value: combo });
-        log("hotkey changed to " + combo);
+        log(key + " changed to " + combo);
       } else {
         const value = data.value !== false;
         SettingsApi.set(key, value);
@@ -625,7 +640,7 @@ function ensureStyles() {
 #${OVERLAY_ID} {
   position: fixed; inset: 0; z-index: 2147483647;
   display: flex; align-items: center; justify-content: center;
-  pointer-events: none; user-select: none;
+  pointer-events: auto; user-select: none; cursor: default;
   font-family: var(--ct-font, "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif);
   color: var(--ct-text, #f2f6ff);
   animation: hh-ct-fade 100ms ease-out;
@@ -648,6 +663,7 @@ function ensureStyles() {
   box-sizing: border-box; position: relative;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   flex: 0 0 auto; min-width: 0;
+  cursor: pointer;
   transition: background-color 80ms linear, border-color 80ms linear, box-shadow 80ms linear;
 }
 #${OVERLAY_ID} .hh-ct-icon {
@@ -671,6 +687,48 @@ function ensureStyles() {
 #${OVERLAY_ID} .hh-ct-heading { display: none; }
 #${OVERLAY_ID} .hh-ct-label { display: none; }
 #${OVERLAY_ID} .hh-ct-bgblur { display: none; }
+
+/* Window previews: each tile shows a static snapshot of the real window. */
+#${OVERLAY_ID} .hh-ct-thumb {
+  display: none; position: relative; overflow: hidden; flex: 0 0 auto;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ct-panel, #202020) 60%, #000 12%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ct-text, #fff) 10%, transparent);
+}
+#${OVERLAY_ID} .hh-ct-caption { display: none; }
+#${OVERLAY_ID}.hh-ct-has-previews .hh-ct-thumb { display: block; }
+#${OVERLAY_ID}.hh-ct-has-previews .hh-ct-caption {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  width: 100%; max-width: 100%; min-width: 0; padding: 0 2px; box-sizing: border-box;
+}
+#${OVERLAY_ID}.hh-ct-has-previews .hh-ct-icon { display: none; }
+#${OVERLAY_ID} .hh-ct-thumb-icon {
+  position: absolute; inset: 0; z-index: 0;
+  display: flex; align-items: center; justify-content: center; opacity: 0.85;
+}
+#${OVERLAY_ID} .hh-ct-thumb-icon svg,
+#${OVERLAY_ID} .hh-ct-thumb-icon img { width: 34px; height: 34px; object-fit: contain; display: block; }
+#${OVERLAY_ID} .hh-ct-caption .hh-ct-appicon {
+  display: none; align-items: center; justify-content: center;
+  width: 16px; height: 16px; flex: 0 0 auto;
+}
+#${OVERLAY_ID}.hh-ct-has-previews .hh-ct-caption .hh-ct-appicon { display: flex; }
+#${OVERLAY_ID} .hh-ct-caption .hh-ct-appicon svg,
+#${OVERLAY_ID} .hh-ct-caption .hh-ct-appicon img { width: 100%; height: 100%; object-fit: contain; display: block; }
+#${OVERLAY_ID}.hh-ct-has-previews .hh-ct-caption .hh-ct-name { flex: 0 1 auto; min-width: 0; max-width: none; text-align: left; }
+#${OVERLAY_ID} .hh-ct-preview-stage {
+  position: absolute; z-index: 1; overflow: hidden; pointer-events: none;
+  transform-origin: top left;
+}
+#${OVERLAY_ID} .hh-ct-preview-stage,
+#${OVERLAY_ID} .hh-ct-preview-stage * {
+  pointer-events: none !important;
+  animation: none !important;
+  transition: none !important;
+  caret-color: transparent !important;
+}
+#${OVERLAY_ID} .hh-ct-subdoc { position: relative; overflow: hidden; }
+#${OVERLAY_ID} .hh-ct-subdoc-body { width: 100%; height: 100%; overflow: hidden; }
 
 @keyframes hh-ct-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes hh-ct-pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
@@ -788,6 +846,52 @@ function ensureStyles() {
 #${OVERLAY_ID}.hh-ct-light.hh-ct-pearos .hh-ct-panel { border-color: rgba(0, 0, 0, 0.10); }
 #${OVERLAY_ID}.hh-ct-light.hh-ct-pearos .hh-ct-label { box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14); }
 #${OVERLAY_ID}.hh-ct-light.hh-ct-rabbitos .hh-ct-panel { box-shadow: 0 20px 48px rgba(0, 0, 0, 0.20), 0 2px 8px rgba(0, 0, 0, 0.08); }
+
+/* ---------------- Window preview tiles (theme sizing) ---------------- */
+#${OVERLAY_ID}.hh-ct-has-previews .hh-ct-grid {
+  gap: 8px; max-height: 64vh; overflow-y: auto; overflow-x: hidden;
+  padding: 2px; scrollbar-width: thin;
+}
+#${OVERLAY_ID}.hh-ct-has-previews .hh-ct-tile .hh-ct-thumb {
+  transition: box-shadow 80ms linear;
+}
+#${OVERLAY_ID}.hh-ct-has-previews .hh-ct-tile.active .hh-ct-thumb {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ct-text, #fff) 12%, transparent),
+    0 0 0 2px color-mix(in srgb, var(--ct-accent, #4cc2ff) 85%, transparent);
+}
+#${OVERLAY_ID}.hh-ct-has-previews .hh-ct-badge {
+  position: absolute; top: 8px; left: 8px; right: auto; bottom: auto; z-index: 2;
+  width: auto; height: auto; max-width: calc(100% - 16px);
+  transform: none; padding: 2px 7px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.58); color: #fff;
+  font-size: 10px; line-height: 1.25; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+/* Doors / Windows 11 */
+#${OVERLAY_ID}.hh-ct-doors.hh-ct-has-previews .hh-ct-panel { padding: 12px 12px 8px; max-width: min(92vw, 1080px); }
+#${OVERLAY_ID}.hh-ct-doors.hh-ct-has-previews .hh-ct-tile { width: 204px; padding: 7px 7px 10px; gap: 8px; }
+#${OVERLAY_ID}.hh-ct-doors.hh-ct-has-previews .hh-ct-thumb { width: 190px; height: 116px; }
+#${OVERLAY_ID}.hh-ct-doors.hh-ct-has-previews .hh-ct-name { font-size: 12.5px; max-width: 150px; }
+#${OVERLAY_ID}.hh-ct-doors.hh-ct-has-previews .hh-ct-tile.active::after { bottom: 4px; }
+/* PearOS / macOS */
+#${OVERLAY_ID}.hh-ct-pearos.hh-ct-has-previews .hh-ct-tile {
+  width: 172px; height: auto; padding: 6px 6px 8px; gap: 6px; border-radius: 16px;
+}
+#${OVERLAY_ID}.hh-ct-pearos.hh-ct-has-previews .hh-ct-thumb { width: 160px; height: 100px; border-radius: 10px; }
+#${OVERLAY_ID}.hh-ct-pearos.hh-ct-has-previews .hh-ct-name { display: block; font-size: 12px; }
+#${OVERLAY_ID}.hh-ct-pearos.hh-ct-has-previews .hh-ct-badge {
+  top: 9px; left: 9px; right: auto; bottom: auto; width: auto; height: auto;
+  transform: none; font-size: 10px; color: #fff;
+  background: rgba(0, 0, 0, 0.58); border-radius: 999px; padding: 2px 7px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 18px);
+}
+#${OVERLAY_ID}.hh-ct-pearos.hh-ct-has-previews .hh-ct-label { margin-top: 10px; }
+/* RabbitOS / GNOME */
+#${OVERLAY_ID}.hh-ct-rabbitos.hh-ct-has-previews .hh-ct-tile { width: 188px; padding: 8px 8px 12px; gap: 8px; }
+#${OVERLAY_ID}.hh-ct-rabbitos.hh-ct-has-previews .hh-ct-thumb { width: 172px; height: 106px; border-radius: 10px; }
+#${OVERLAY_ID}.hh-ct-rabbitos.hh-ct-has-previews .hh-ct-name { font-size: 12.5px; max-width: 150px; }
+#${OVERLAY_ID}.hh-ct-rabbitos.hh-ct-has-previews .hh-ct-tile.active::after { bottom: 5px; }
 `;
   (doc.head || doc.documentElement).appendChild(style);
 }
@@ -811,13 +915,519 @@ function getOverlay() {
     ov.setAttribute("hidden", "");
     (doc.body || doc.documentElement).appendChild(ov);
   }
+  bindOverlayEvents(ov);
   return ov;
 }
 
 function hideOverlay() {
+  previewGeneration++;
   const ov = window.document.getElementById(OVERLAY_ID);
-  if (ov) ov.setAttribute("hidden", "");
+  if (ov) {
+    ov.setAttribute("hidden", "");
+    ov.innerHTML = "";
+  }
   state = null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Mouse support + window previews                                     */
+/* ------------------------------------------------------------------ */
+
+let previewGeneration = 0;
+
+function collectCustomPropNames(root) {
+  const names = new Set();
+  const addStyle = (st) => {
+    if (!st) return;
+    try {
+      for (let i = 0; i < st.length; i++) {
+        const p = st[i];
+        if (p && p.charCodeAt(0) === 45 && p.charCodeAt(1) === 45) names.add(p);
+      }
+    } catch {}
+  };
+  try { addStyle(root.style); } catch {}
+  const walk = (rules) => {
+    if (!rules) return;
+    for (const rule of rules) {
+      try {
+        if (rule.style) addStyle(rule.style);
+        if (rule.name && String(rule.name).slice(0, 2) === "--") names.add(rule.name);
+        if (rule.cssRules) walk(rule.cssRules);
+      } catch {}
+    }
+  };
+  try {
+    for (const sheet of Array.from(document.styleSheets)) {
+      let rules = null;
+      try { rules = sheet.cssRules; } catch {}
+      if (rules) walk(rules);
+    }
+  } catch {}
+  try {
+    for (const sheet of Array.from(document.adoptedStyleSheets || [])) {
+      try { walk(sheet.cssRules); } catch {}
+    }
+  } catch {}
+  return names;
+}
+
+function buildPreviewContext(entry, theme) {
+  const root = getOsRoot(entry);
+  const attrList = [];
+  let style = "";
+  try {
+    const osId = (root && root.getAttribute("data-os")) || (theme && theme.id) || "";
+    const osScheme = (root && root.getAttribute("data-os-scheme")) || (theme && theme.scheme) || "dark";
+    if (osId) attrList.push(["data-os", osId]);
+    attrList.push(["data-os-scheme", osScheme]);
+    if (root) {
+      for (const a of Array.from(root.attributes)) {
+        if (a.name.indexOf("data-") === 0 && a.name !== "data-os" && a.name !== "data-os-scheme") {
+          attrList.push([a.name, a.value]);
+        }
+      }
+      const cs = window.getComputedStyle(root);
+      const names = collectCustomPropNames(root);
+      for (const name of names) {
+        const val = cs.getPropertyValue(name);
+        if (val && val.trim()) style += name + ":" + val.trim() + ";";
+      }
+      for (const p of ["color", "font-family", "font-size", "line-height"]) {
+        const val = cs.getPropertyValue(p);
+        if (val) style += p + ":" + val + ";";
+      }
+    }
+  } catch (e) { log("preview: building theme context failed", e); }
+  return { attrList: attrList, style: style };
+}
+
+function previewResolveUrl(value, baseUri) {
+  if (!value || !baseUri) return value;
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(value)) return value;
+  try { return new URL(value, baseUri).href; } catch (e) { return value; }
+}
+
+function snapshotCanvasToImg(canvas) {
+  try {
+    const w = canvas.width || 0;
+    const h = canvas.height || 0;
+    if (!w || !h) return null;
+    const url = canvas.toDataURL("image/png");
+    if (!url || url.length > 1200000) return null;
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = "";
+    img.setAttribute("class", canvas.getAttribute("class") || "");
+    const st = canvas.getAttribute("style") || "";
+    const cs = window.getComputedStyle(canvas);
+    img.setAttribute("style", st + ";width:" + (cs.width || "100%") + ";height:" + (cs.height || "100%") + ";object-fit:contain;display:block;");
+    return img;
+  } catch (e) { return null; }
+}
+
+function copySubdocStyles(shadow, doc) {
+  try {
+    const nodes = doc.querySelectorAll('link[rel="stylesheet"], style');
+    for (const n of nodes) {
+      if (n.tagName === "LINK") {
+        const href = n.href || n.getAttribute("href");
+        if (!href) continue;
+        const l = document.createElement("link");
+        l.rel = "stylesheet";
+        l.href = href;
+        const media = n.getAttribute("media");
+        if (media) l.media = media;
+        shadow.appendChild(l);
+      } else {
+        const st = document.createElement("style");
+        const media = n.getAttribute("media");
+        if (media) st.media = media;
+        st.textContent = n.textContent || "";
+        shadow.appendChild(st);
+      }
+    }
+  } catch (e) {}
+  try {
+    for (const sheet of doc.adoptedStyleSheets || []) {
+      const st = document.createElement("style");
+      let css = "";
+      try { for (const r of sheet.cssRules) css += r.cssText + "\n"; } catch (e2) {}
+      if (css) st.textContent = css;
+      if (st.textContent) shadow.appendChild(st);
+    }
+  } catch (e) {}
+}
+
+function cloneIframeForPreview(node, ctx) {
+  const host = document.createElement("div");
+  const cls = node.getAttribute("class");
+  if (cls) host.setAttribute("class", cls);
+  const inline = node.getAttribute("style");
+  if (inline) host.setAttribute("style", inline);
+  host.classList.add("hh-ct-subdoc");
+  try {
+    const cs = window.getComputedStyle(node);
+    if (cs.width && cs.width !== "auto") host.style.width = cs.width;
+    if (cs.height && cs.height !== "auto") host.style.height = cs.height;
+    host.style.display = cs.display === "inline" ? "inline-block" : (cs.display || "block");
+    if (cs.borderRadius) host.style.borderRadius = cs.borderRadius;
+  } catch (e) {}
+  host.style.pointerEvents = "none";
+  let doc = null;
+  try { doc = node.contentDocument; } catch (e) {}
+  if (doc && doc.documentElement && doc.body) {
+    try {
+      const shadow = host.attachShadow({ mode: "open" });
+      const freeze = document.createElement("style");
+      freeze.textContent = "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;}";
+      shadow.appendChild(freeze);
+      copySubdocStyles(shadow, doc);
+      const wrap = document.createElement("div");
+      wrap.className = "hh-ct-subdoc-body";
+      const baseUri = doc.baseURI || document.baseURI;
+      try {
+        const bcs = window.getComputedStyle(doc.body);
+        for (let i = 0; i < bcs.length; i++) {
+          const prop = bcs[i];
+          if (prop && prop.charCodeAt(0) === 45 && prop.charCodeAt(1) === 45) {
+            const val = bcs.getPropertyValue(prop);
+            if (val && val.trim()) wrap.style.setProperty(prop, val.trim());
+          }
+        }
+        const props = ["backgroundColor", "backgroundImage", "backgroundSize", "backgroundPosition", "backgroundRepeat", "color", "fontFamily", "fontSize", "lineHeight", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "marginTop", "marginRight", "marginBottom", "marginLeft", "display", "flexDirection", "justifyContent", "alignItems", "gap", "boxSizing", "overflowX", "overflowY"];
+        for (const p of props) {
+          const val = bcs[p];
+          if (!val) continue;
+          if (val === "none" || val === "normal" || val === "0px" || val === "auto" || val === "rgba(0, 0, 0, 0)" || val === "visible") continue;
+          try { wrap.style[p] = val; } catch (e2) {}
+        }
+      } catch (e) {}
+      wrap.style.width = "100%";
+      wrap.style.height = "100%";
+      wrap.style.boxSizing = "border-box";
+      const kids = doc.body.childNodes;
+      for (let i = 0; i < kids.length; i++) {
+        const c = cloneForPreview(kids[i], ctx, baseUri);
+        if (c) wrap.appendChild(c);
+      }
+      shadow.appendChild(wrap);
+    } catch (e) { ctx.errors++; }
+  }
+  return host;
+}
+
+function cloneForPreview(node, ctx, baseUri) {
+  if (!node) return null;
+  const type = node.nodeType;
+  if (type === 3) return document.createTextNode(node.nodeValue || "");
+  if (type !== 1) return null;
+  const tag = node.tagName.toUpperCase();
+  if (tag === "SCRIPT" || tag === "NOSCRIPT") return null;
+  if (tag === "LINK" && /preload|prefetch|modulepreload/i.test(node.getAttribute("rel") || "")) return null;
+  if (tag === "IFRAME") return cloneIframeForPreview(node, ctx);
+  if (tag === "CANVAS") {
+    const img = snapshotCanvasToImg(node);
+    if (img) return img;
+  }
+  if (tag === "TEMPLATE") return node.cloneNode(true);
+  const clone = node.cloneNode(false);
+  for (const a of Array.from(clone.attributes)) {
+    if (/^on/i.test(a.name) || /^autofocus$/i.test(a.name)) clone.removeAttribute(a.name);
+  }
+  if (baseUri) {
+    try {
+      if (tag === "IMG" || tag === "SOURCE" || tag === "VIDEO" || tag === "AUDIO" || tag === "TRACK") {
+        const src = clone.getAttribute("src");
+        if (src) clone.setAttribute("src", previewResolveUrl(src, baseUri));
+        const poster = clone.getAttribute("poster");
+        if (poster) clone.setAttribute("poster", previewResolveUrl(poster, baseUri));
+      } else if (tag === "A") {
+        const href = clone.getAttribute("href");
+        if (href) clone.setAttribute("href", previewResolveUrl(href, baseUri));
+      }
+    } catch (e) {}
+  }
+  if (tag === "INPUT") {
+    const it = String(node.getAttribute("type") || "text").toLowerCase();
+    try {
+      if (it === "checkbox" || it === "radio") {
+        if (node.checked) clone.setAttribute("checked", ""); else clone.removeAttribute("checked");
+      } else {
+        clone.setAttribute("value", node.value == null ? "" : node.value);
+      }
+    } catch (e) {}
+  } else if (tag === "TEXTAREA") {
+    clone.textContent = node.value == null ? (node.textContent || "") : node.value;
+    return clone;
+  } else if (tag === "OPTION") {
+    try { if (node.selected) clone.setAttribute("selected", ""); else clone.removeAttribute("selected"); } catch (e) {}
+  } else if (tag === "VIDEO" || tag === "AUDIO") {
+    clone.removeAttribute("autoplay");
+  }
+  try {
+    const st = node.scrollTop || 0;
+    const sl = node.scrollLeft || 0;
+    if ((st > 0 || sl > 0) && (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1)) {
+      ctx.scrollTargets.push({ el: clone, top: st, left: sl });
+    }
+  } catch (e) {}
+  const kids = node.childNodes;
+  for (let i = 0; i < kids.length; i++) {
+    const c = cloneForPreview(kids[i], ctx, baseUri);
+    if (c) clone.appendChild(c);
+  }
+  return clone;
+}
+
+function buildWindowPreviewNode(entry, ctx) {
+  const el = entry.el;
+  const rect = el.getBoundingClientRect();
+  const w = Math.max(1, Math.round(rect.width));
+  const h = Math.max(1, Math.round(rect.height));
+  const snapCtx = { scrollTargets: [], errors: 0 };
+  const clone = cloneForPreview(el, snapCtx, null);
+  if (!clone) return null;
+  // The snapshot lives in the game's own document, so strip the classes and
+  // attributes the game uses to find real windows (`.program[data-app]`,
+  // `.program_<id>`), and namespace every id so duplicate ids can never make
+  // the game or an app pick a snapshot element by mistake.
+  for (const cls of Array.from(clone.classList)) {
+    if (cls === "program" || cls.indexOf("program_") === 0) clone.classList.remove(cls);
+  }
+  clone.removeAttribute("data-app");
+  clone.removeAttribute("id");
+  sanitizePreviewIds(clone);
+  const removeStateClasses = (node) => {
+    if (!node || !node.classList) return;
+    for (const cls of Array.from(node.classList)) {
+      if (/^_(?:minimized|hidden)_/.test(cls)) node.classList.remove(cls);
+    }
+  };
+  removeStateClasses(clone);
+  try {
+    const anim = clone.querySelector(":scope > .program_animator");
+    if (anim) removeStateClasses(anim);
+  } catch (e) {}
+  const st = clone.style;
+  st.position = "absolute";
+  st.left = "0px";
+  st.top = "0px";
+  st.right = "auto";
+  st.bottom = "auto";
+  st.transform = "none";
+  st.width = w + "px";
+  st.height = h + "px";
+  st.zIndex = "auto";
+  st.margin = "0";
+  st.pointerEvents = "none";
+  st.visibility = "visible";
+  st.opacity = "1";
+  st.animation = "none";
+  st.transition = "none";
+
+  const stage = document.createElement("div");
+  stage.className = "hh-ct-preview-stage";
+  stage.setAttribute("aria-hidden", "true");
+  stage.setAttribute("inert", "");
+  for (const pair of ctx.theme.attrList) {
+    try { stage.setAttribute(pair[0], pair[1]); } catch (e) {}
+  }
+  stage.setAttribute("style",
+    "position:absolute;left:0;top:0;z-index:1;overflow:hidden;transform-origin:top left;pointer-events:none;width:" +
+    w + "px;height:" + h + "px;" + ctx.theme.style);
+  stage.appendChild(clone);
+  return { stage: stage, w: w, h: h, scrollTargets: snapCtx.scrollTargets, errors: snapCtx.errors };
+}
+
+function sanitizePreviewIds(root) {
+  const map = new Map();
+  const prefix = "hh-ct-p-" + Math.random().toString(36).slice(2, 8) + "-";
+  const withId = root.querySelectorAll ? root.querySelectorAll("[id]") : [];
+  for (const n of withId) {
+    const old = n.getAttribute("id");
+    if (!old) continue;
+    const nid = prefix + old;
+    map.set(old, nid);
+    n.setAttribute("id", nid);
+  }
+  if (!map.size) return;
+  const fixToken = (t) => {
+    if (map.has(t)) return map.get(t);
+    if (t.charAt(0) === "#" && map.has(t.slice(1))) return "#" + map.get(t.slice(1));
+    return t;
+  };
+  const fixTokens = (val) => val.split(/\s+/).map(fixToken).join(" ");
+  const fixUrlRefs = (val) => val.replace(/url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)/g, (m, q, id) => {
+    return map.has(id) ? "url(" + q + "#" + map.get(id) + q + ")" : m;
+  });
+  const refAttrs = ["for", "aria-labelledby", "aria-describedby", "aria-controls", "aria-owns",
+    "aria-activedescendant", "aria-details", "aria-errormessage", "aria-flowto", "list", "form",
+    "headers", "popovertarget", "anchor"];
+  const urlAttrs = ["fill", "stroke", "clip-path", "mask", "filter", "marker-start", "marker-mid", "marker-end"];
+  const all = [root].concat(Array.from(root.querySelectorAll("*")));
+  for (const n of all) {
+    if (!n.hasAttribute) continue;
+    for (const attr of refAttrs) {
+      if (n.hasAttribute(attr)) n.setAttribute(attr, fixTokens(n.getAttribute(attr)));
+    }
+    for (const attr of ["href", "xlink:href"]) {
+      if (!n.hasAttribute(attr)) continue;
+      const v = n.getAttribute(attr);
+      if (v && v.charAt(0) === "#" && map.has(v.slice(1))) n.setAttribute(attr, "#" + map.get(v.slice(1)));
+    }
+    for (const attr of urlAttrs) {
+      if (!n.hasAttribute(attr)) continue;
+      const v = n.getAttribute(attr);
+      if (v && v.indexOf("url(") >= 0) {
+        const nv = fixUrlRefs(v);
+        if (nv !== v) n.setAttribute(attr, nv);
+      }
+    }
+    if (n.hasAttribute("style")) {
+      const v = n.getAttribute("style");
+      if (v && v.indexOf("url(") >= 0) {
+        const nv = fixUrlRefs(v);
+        if (nv !== v) n.setAttribute("style", nv);
+      }
+    }
+  }
+}
+
+function attachWindowPreview(thumb, entry, ctx) {
+  if (!thumb || !entry || !entry.el || !entry.el.isConnected) return;
+  const built = buildWindowPreviewNode(entry, ctx);
+  if (!built) return;
+  const tw = thumb.clientWidth || 160;
+  const th = thumb.clientHeight || 100;
+  const scale = Math.min(tw / built.w, th / built.h);
+  built.stage.style.left = Math.max(0, Math.round((tw - built.w * scale) / 2)) + "px";
+  built.stage.style.top = Math.max(0, Math.round((th - built.h * scale) / 2)) + "px";
+  built.stage.style.transform = "scale(" + scale + ")";
+  thumb.appendChild(built.stage);
+  const restore = () => {
+    for (const s of built.scrollTargets) {
+      try { s.el.scrollTop = s.top; s.el.scrollLeft = s.left; } catch (e) {}
+    }
+  };
+  restore();
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(restore);
+  const ph = thumb.querySelector(".hh-ct-thumb-icon");
+  if (ph) ph.style.display = "none";
+}
+
+function populatePreviews(token) {
+  if (!state || token !== previewGeneration) return;
+  const ov = window.document.getElementById(OVERLAY_ID);
+  if (!ov) return;
+  const theme = state.theme || resolveTheme(state.programs[0]);
+  const ctx = { theme: buildPreviewContext(state.programs[0], theme) };
+  let i = 0;
+  const next = () => {
+    if (!state || token !== previewGeneration) return;
+    if (i >= state.programs.length) return;
+    const idx = i++;
+    const tile = ov.querySelector('.hh-ct-tile[data-index="' + idx + '"]');
+    const thumb = tile && tile.querySelector(".hh-ct-thumb");
+    if (thumb) {
+      try { attachWindowPreview(thumb, state.programs[idx], ctx); }
+      catch (e) { log("preview failed", state.programs[idx] && state.programs[idx].app, String((e && e.message) || e)); }
+    }
+    if (i < state.programs.length) setTimeout(next, 0);
+  };
+  setTimeout(next, 0);
+}
+
+function overlayTileFromEvent(e) {
+  const t = e && e.target;
+  if (!t || typeof t.closest !== "function") return null;
+  return t.closest(".hh-ct-tile");
+}
+
+function setActiveIndex(index) {
+  if (!state || index < 0 || index >= state.programs.length || state.index === index) return;
+  state.index = index;
+  updateOverlaySelection();
+}
+
+function updateOverlaySelection() {
+  const ov = window.document.getElementById(OVERLAY_ID);
+  if (!ov || !state) return;
+  const tiles = ov.querySelectorAll(".hh-ct-tile");
+  for (const tile of tiles) {
+    tile.classList.toggle("active", Number(tile.getAttribute("data-index")) === state.index);
+  }
+  const cur = state.programs[state.index];
+  if (cur) {
+    const label = ov.querySelector(".hh-ct-label");
+    if (label) label.textContent = getTitle(cur);
+  }
+  const activeTile = ov.querySelector(".hh-ct-tile.active");
+  const grid = ov.querySelector(".hh-ct-grid");
+  if (activeTile && grid && grid.scrollHeight > grid.clientHeight + 1) {
+    const tr = activeTile.getBoundingClientRect();
+    const gr = grid.getBoundingClientRect();
+    if (tr.top < gr.top) grid.scrollTop -= (gr.top - tr.top);
+    else if (tr.bottom > gr.bottom) grid.scrollTop += (tr.bottom - gr.bottom);
+  }
+}
+
+function bindOverlayEvents(ov) {
+  if (ov.__hhCtBound) return;
+  ov.__hhCtBound = true;
+  ov.addEventListener("pointermove", (e) => {
+    if (!state) return;
+    const tile = overlayTileFromEvent(e);
+    if (tile) {
+      const i = Number.parseInt(tile.getAttribute("data-index"), 10);
+      if (Number.isFinite(i)) setActiveIndex(i);
+    }
+  });
+  ov.addEventListener("pointerdown", (e) => {
+    if (!state) return;
+    e.stopPropagation();
+    if (e.target === ov || overlayTileFromEvent(e)) e.preventDefault();
+  });
+  ov.addEventListener("pointerup", (e) => {
+    if (!state) return;
+    e.stopPropagation();
+  });
+  ov.addEventListener("mousedown", (e) => {
+    if (!state) return;
+    e.stopPropagation();
+    if (e.target === ov || overlayTileFromEvent(e)) e.preventDefault();
+  });
+  ov.addEventListener("mouseup", (e) => {
+    if (!state) return;
+    e.stopPropagation();
+  });
+  ov.addEventListener("click", (e) => {
+    if (!state) return;
+    e.stopPropagation();
+    const tile = overlayTileFromEvent(e);
+    if (tile) {
+      e.preventDefault();
+      const i = Number.parseInt(tile.getAttribute("data-index"), 10);
+      if (Number.isFinite(i) && i >= 0 && i < state.programs.length) {
+        setActiveIndex(i);
+        const chosen = state.programs[i];
+        log("mouse click -> focusing", chosen.app, getTitle(chosen));
+        commitSwitch();
+      }
+      return;
+    }
+    if (e.target === ov) {
+      e.preventDefault();
+      log("clicked backdrop; cancelled");
+      hideOverlay();
+    }
+  });
+  ov.addEventListener("auxclick", (e) => { if (state) e.preventDefault(); });
+  ov.addEventListener("contextmenu", (e) => {
+    if (!state) return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
 }
 
 function renderOverlay() {
@@ -826,7 +1436,8 @@ function renderOverlay() {
   const theme = state.theme || resolveTheme(state.programs[state.index]);
   const hk = state.hotkey || getHotkey();
   const combo = formatHotkey(hk);
-  ov.className = `hh-ct-${theme.id} hh-ct-${theme.scheme}`;
+  const showPreviews = cfg("showPreviews", true) !== false;
+  ov.className = `hh-ct-${theme.id} hh-ct-${theme.scheme}` + (showPreviews ? " hh-ct-has-previews" : "");
   ov.setAttribute("data-hh-theme", theme.id);
   ov.setAttribute("data-hh-scheme", theme.scheme);
   applyThemeVars(ov, theme);
@@ -838,6 +1449,13 @@ function renderOverlay() {
     const icon = getIcon(p);
     const iconHtml = icon ? icon.outerHTML : `<span style="font-size:24px">🗔</span>`;
     const badge = p.minimized ? `<div class="hh-ct-badge">${overlayT("min")}</div>` : "";
+    if (showPreviews) {
+      return `<div class="hh-ct-tile${active}" data-index="${i}">
+        <div class="hh-ct-thumb"><div class="hh-ct-thumb-icon">${iconHtml}</div></div>
+        <div class="hh-ct-caption"><span class="hh-ct-appicon">${iconHtml}</span><span class="hh-ct-name"></span></div>
+        ${badge}
+      </div>`;
+    }
     return `<div class="hh-ct-tile${active}" data-index="${i}">
       <div class="hh-ct-icon">${iconHtml}</div>
       <div class="hh-ct-name"></div>
@@ -861,6 +1479,11 @@ function renderOverlay() {
   });
   const label = ov.querySelector(".hh-ct-label");
   if (label && items[state.index]) label.textContent = getTitle(items[state.index]);
+  if (showPreviews) {
+    const token = ++previewGeneration;
+    state.previewToken = token;
+    populatePreviews(token);
+  }
 }
 
 function focusProgram(entry) {
@@ -878,6 +1501,182 @@ function focusProgram(entry) {
   } catch (e) { log("pointerdown failed", e); }
   try { anim.focus({ preventScroll: true }); } catch {}
   return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* Alt+D: return to desktop (minimize every visible in-game window)    */
+/* ------------------------------------------------------------------ */
+
+function isMinimizedWindowEl(el) {
+  const cls = String(el.className || "");
+  if (/minimi[sz]ed|hidden/i.test(cls)) return true;
+  const anim = el.querySelector(".program_animator");
+  if (anim) {
+    try {
+      const cs = window.getComputedStyle(anim);
+      if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") return true;
+    } catch (e) {}
+  }
+  return false;
+}
+
+function isUsableWindowButton(btn) {
+  if (!btn || btn.disabled) return false;
+  if (btn.getAttribute("aria-disabled") === "true") return false;
+  try {
+    const cs = window.getComputedStyle(btn);
+    if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") return false;
+    const r = btn.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+  } catch (e) {}
+  return true;
+}
+
+function looksLikeMinimizeGlyph(btn) {
+  try {
+    const html = btn.innerHTML || "";
+    if (!/<(?:svg|path|rect|circle|line)\b/i.test(html)) return false;
+    if (/<(?:rect|circle|ellipse)\b/i.test(html)) return false;
+    const lines = btn.querySelectorAll("line");
+    if (lines.length > 0) {
+      if (lines.length !== 1 || btn.querySelectorAll("path").length > 0) return false;
+      const ln = lines[0];
+      return ln.getAttribute("y1") === ln.getAttribute("y2") && ln.getAttribute("x1") !== ln.getAttribute("x2");
+    }
+    const paths = Array.from(btn.querySelectorAll("path"));
+    if (!paths.length) return false;
+    for (const p of paths) {
+      const cmds = String(p.getAttribute("d") || "").replace(/[^a-zA-Z]/g, "");
+      if (!cmds || !/^[MmHh]+$/.test(cmds)) return false;
+    }
+    return true;
+  } catch (e) { return false; }
+}
+
+function findMinimizeButton(el) {
+  const buttons = Array.from(el.querySelectorAll("button"));
+  for (const b of buttons) {
+    const cls = String(b.className || "");
+    if ((/_minimize_/i.test(cls) || /(?:^|\s)minimize(?:\s|$)/i.test(cls)) &&
+        !/_close_|_zoom_|_max_/i.test(cls) && isUsableWindowButton(b)) {
+      return b;
+    }
+  }
+  const candidates = buttons.filter((b) => {
+    const cls = String(b.className || "");
+    if (/_close_|_zoom_|_maximize_|_max_|_restore_|captionClose/i.test(cls)) return false;
+    if (/_ctl_/i.test(cls) || /captionButton/i.test(cls)) return true;
+    const group = b.closest('[class*="_controls_"]');
+    return !!(group && group.querySelector('button[class*="_close_"]'));
+  });
+  for (const b of candidates) {
+    if (!isUsableWindowButton(b)) continue;
+    if (looksLikeMinimizeGlyph(b)) return b;
+  }
+  return null;
+}
+
+let desktopState = null;
+let desktopBusy = false;
+
+function visibleWindowEntries() {
+  return getPrograms().filter((p) => !p.minimized && !isMinimizedWindowEl(p.el));
+}
+
+function findTaskbarAppButton(app) {
+  try {
+    const list = Array.from(document.querySelectorAll(".taskbar-app-" + CSS.escape(app)));
+    for (const b of list) {
+      try {
+        const r = b.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return b;
+      } catch (e) {}
+    }
+  } catch (e) {}
+  return null;
+}
+
+function appWindowElements(app) {
+  return Array.from(document.querySelectorAll(".program[data-app]")).filter((el) => el.getAttribute("data-app") === app);
+}
+
+function visibleWindowListItems() {
+  const lists = Array.from(document.querySelectorAll('[class*="_windowList_"]')).filter((el) => {
+    try { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; } catch (e) { return false; }
+  });
+  if (!lists.length) return [];
+  const list = lists[lists.length - 1];
+  return Array.from(list.querySelectorAll("button")).filter((b) => {
+    try { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; } catch (e) { return false; }
+  });
+}
+
+function sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function restoreDesktopWindows(targets) {
+  let restored = 0;
+  for (const el of targets) {
+    if (!el || !el.isConnected || !isMinimizedWindowEl(el)) continue;
+    const app = el.getAttribute("data-app") || "";
+    const allForApp = appWindowElements(app);
+    const index = allForApp.indexOf(el);
+    if (index < 0) continue;
+    const btn = findTaskbarAppButton(app);
+    if (!btn) continue;
+    if (allForApp.length <= 1) {
+      try { btn.click(); } catch (e) {}
+      await sleepMs(50);
+      if (isMinimizedWindowEl(el)) await sleepMs(80);
+      if (!isMinimizedWindowEl(el)) restored++;
+    } else {
+      try { btn.click(); } catch (e) {}
+      let items = [];
+      for (let i = 0; i < 12; i++) {
+        await sleepMs(25);
+        items = visibleWindowListItems();
+        if (items.length >= allForApp.length) break;
+      }
+      if (index < items.length) {
+        try { items[index].click(); } catch (e) {}
+        await sleepMs(70);
+        if (!isMinimizedWindowEl(el)) restored++;
+      }
+    }
+  }
+  log("desktop restored:", restored, "window(s)");
+}
+
+function toggleDesktop() {
+  if (desktopBusy) return 0;
+  if (state) hideOverlay();
+  const visible = visibleWindowEntries();
+  if (visible.length > 0) {
+    const hidden = [];
+    for (const p of visible) {
+      const btn = findMinimizeButton(p.el);
+      if (btn) {
+        try { btn.click(); hidden.push(p.el); } catch (e) {}
+      }
+    }
+    // getPrograms() is sorted by z-index descending (frontmost first).
+    // Restore in reverse order so the originally focused window is focused last.
+    desktopState = hidden.length ? { windows: hidden.slice().reverse() } : null;
+    if (hidden.length) log("show desktop: minimized", hidden.length, "window(s)");
+    return hidden.length;
+  }
+  if (desktopState && desktopState.windows) {
+    const pending = desktopState.windows.filter((el) => el && el.isConnected && isMinimizedWindowEl(el));
+    desktopState = null;
+    if (pending.length) {
+      desktopBusy = true;
+      restoreDesktopWindows(pending)
+        .catch((e) => log("restore desktop failed", String((e && e.message) || e)))
+        .then(() => { desktopBusy = false; });
+    }
+  }
+  return 0;
 }
 
 function startSwitch() {
@@ -902,7 +1701,7 @@ function stepSwitch() {
   const n = state.programs.length;
   if (n <= 0) return;
   state.index = (state.index + 1) % n;
-  renderOverlay();
+  updateOverlaySelection();
 }
 
 function commitSwitch() {
@@ -938,6 +1737,20 @@ function onKeyDown(e) {
       e.stopPropagation();
       if (state) stepSwitch();
       else startSwitch();
+      return;
+    }
+    if (cfg("showDesktop", true) !== false) {
+      const dhk = getDesktopHotkey();
+      if (hotkeyMatchesEvent(dhk, e)) {
+        const hasVisible = visibleWindowEntries().length > 0;
+        const canRestore = !!(desktopState && desktopState.windows &&
+          desktopState.windows.some((el) => el && el.isConnected && isMinimizedWindowEl(el)));
+        if (hasVisible || canRestore) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) toggleDesktop();
+        }
+      }
     }
   } catch (err) { log("onKeyDown error", err); }
 }
@@ -1034,10 +1847,12 @@ function attach() {
     step: () => stepSwitch(),
     commit: () => commitSwitch(),
     cancel: () => hideOverlay(),
+    showDesktop: () => toggleDesktop(),
     isOpen: () => !!state,
     themeInfo: () => themeInfo(),
     settings: () => settingsSnapshot(),
     locale: () => currentLocale,
+    previews: () => window.document.querySelectorAll(".hh-ct-preview-stage").length,
   };
   log("attached to game renderer");
 }
@@ -1051,7 +1866,15 @@ function detach() {
   try { if (typeof localeUnsubscribe === "function") localeUnsubscribe(); } catch {}
   localeUnsubscribe = null;
   settingsSource = null;
+  desktopState = null;
+  desktopBusy = false;
   hideOverlay();
+  try {
+    const ov = window.document.getElementById(OVERLAY_ID);
+    if (ov) ov.remove();
+    const st = window.document.getElementById(STYLE_ID);
+    if (st) st.remove();
+  } catch {}
   delete window[GLOBAL_FLAG];
   log("detached");
 }
@@ -1063,7 +1886,10 @@ class CtrlTabMod extends Bootstrap {
       { key: "enabled", label: "Enable window switcher", type: "toggle", default: true },
       { key: "showOverlay", label: "Show switcher overlay", type: "toggle", default: true },
       { key: "includeMinimized", label: "Include minimized windows", type: "toggle", default: true },
+      { key: "showPreviews", label: "Show window previews", type: "toggle", default: true },
+      { key: "showDesktop", label: "Return to desktop shortcut", type: "toggle", default: true },
       { key: "hotkey", label: "Switcher shortcut", type: "text", default: DEFAULT_HOTKEY },
+      { key: "desktopHotkey", label: "Return-to-desktop shortcut", type: "text", default: DEFAULT_DESKTOP_HOTKEY },
     ];
     // Custom settings page with a live key-recorder for the hotkey setting.
     // The declarative Settings above still provide defaults for ModSettings.
