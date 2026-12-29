@@ -1,0 +1,11 @@
+{
+  "id": "hackhub-ctrl-tab",
+  "name": "Ctrl+Tab Window Switcher",
+  "version": "1.0.2",
+  "author": "3IMiner",
+  "description": "Press Ctrl+Tab (or a customizable hotkey bound in mod settings) to cycle in-game HackHub windows with a theme-aware switcher overlay (Windows 11 Doors / macOS PearOS / Linux RabbitOS styles), localised in all 29 HackHub languages. Active only while the game is focused; no global hook or helper required.",
+  "apiVersion": 2,
+  "permissions": [],
+  "cover": "cover.png",
+  "tags": ["utility", "interface", "quality-of-life"]
+}

@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ctrl+Tab Window Switcher · Settings</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --fg: #f2f3f5;
+    --dim: #9b9da6;
+    --panel: rgba(14, 15, 18, 0.72);
+    --line: rgba(255, 255, 255, 0.075);
+    --chip: #23252b;
+    --chip-edge: rgba(255, 255, 255, 0.16);
+    --ok: #7ee787;
+    --err: #ff7b72;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--fg);
+    font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    max-width: 820px;
+    padding: 0 0 28px 0;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 28px;
+    min-height: 54px;
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .row:last-child { border-bottom: 0; }
+  .row-main { min-width: 0; }
+  .row-label {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+    color: var(--fg);
+    line-height: 1.35;
+  }
+  .row-sub {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--dim);
+    line-height: 1.4;
+  }
+  /*
+   * Toggle switch — exact replica of the game's native mod-settings switch
+   * (sharedbundle05 `_toggle_ctupd_266` / `_knob_ctupd_284`):
+   * a small-radius track with a square knob, NOT a round pill.
+   * --hh-u and the --hh-* colours are filled in by the renderer bridge so the
+   * size/palette stay pixel-identical to the game's own controls.
+   */
+  .ct-switch-label {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--hh-u, 16px) * 0.5);
+    cursor: pointer;
+    user-select: none;
+    flex: 0 0 auto;
+  }
+  .ct-switch-input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+    margin: 0;
+  }
+  .ct-switch {
+    position: relative;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: calc(var(--hh-u, 16px) * 2.25);
+    height: calc(var(--hh-u, 16px) * 1.25);
+    background: var(--hh-surface-3, #2b2b2b);
+    border: 1px solid var(--hh-border-strong, rgba(245, 245, 245, 0.22));
+    border-radius: calc(var(--hh-u, 16px) * 0.125);
+  }
+  .ct-switch-input:checked + .ct-switch {
+    background: var(--hh-accent, #ffffff);
+    border-color: transparent;
+  }
+  .ct-switch-input:focus-visible + .ct-switch {
+    outline: 2px solid var(--hh-focus, rgba(255, 255, 255, 0.7));
+    outline-offset: 2px;
+  }
+  .ct-knob {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--hh-u, 16px) * 0.15);
+    width: calc(var(--hh-u, 16px) * 0.85);
+    height: calc(var(--hh-u, 16px) * 0.85);
+    background: var(--hh-text-muted, #9a9a9a);
+    border-radius: 1px;
+    transform: translateY(-50%);
+  }
+  .ct-switch-input:checked + .ct-switch .ct-knob {
+    background: var(--hh-on-accent, #0a0a0a);
+    transform: translate(calc(var(--hh-u, 16px) * 1), -50%);
+  }
+  /* Hotkey recorder button */
+  .hotkey-control { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+  html[dir="rtl"] .hotkey-control { flex-direction: row-reverse; }
+  .hotkey-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 12px;
+    border-radius: 5px;
+    border: 1px solid var(--chip-edge);
+    background: rgba(255, 255, 255, 0.035);
+    color: var(--fg);
+    font: inherit;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+    white-space: nowrap;
+  }
+  .hotkey-btn:hover { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.3); }
+  .hotkey-btn:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); }
+  .hotkey-btn.recording {
+    border-color: #ffffff;
+    background: rgba(255, 255, 255, 0.09);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+    cursor: default;
+  }
+  .hotkey-btn .prompt { font-size: 12px; color: #d5d7de; }
+  .hotkey-btn .prompt .blink { animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
+  .hotkey-btn.shake { animation: shake 180ms linear; }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-4px); }
+    75% { transform: translateX(4px); }
+  }
+  kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 4px;
+    border: 1px solid var(--chip-edge);
+    border-bottom-width: 2px;
+    background: var(--chip);
+    color: #ffffff;
+    font-family: "Consolas", "Cascadia Mono", "Segoe UI", monospace;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .plus { color: #8e919a; font-size: 11px; font-weight: 600; user-select: none; }
+  .link-btn {
+    background: none;
+    border: 0;
+    padding: 2px 0;
+    color: var(--dim);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    outline: none;
+  }
+  .link-btn:hover { color: var(--fg); }
+  .link-btn:focus-visible { color: #fff; }
+  .hint {
+    margin-top: 10px;
+    padding: 0 2px;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .hint + .hint { margin-top: 2px; }
+  .status-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 18px;
+    margin-top: 8px;
+    padding: 0 2px;
+    font-size: 12px;
+  }
+  .msg { color: var(--dim); }
+  .msg.err { color: var(--err); }
+  .msg.ok { color: var(--ok); }
+  .bridge-warn {
+    display: none;
+    margin-bottom: 10px;
+    padding: 8px 12px;
+    border: 1px solid rgba(255, 193, 7, 0.35);
+    border-radius: 4px;
+    background: rgba(255, 193, 7, 0.08);
+    color: #ffd666;
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bridge-warn" id="bridgeWarn" data-i18n="bridgeWarn">Could not reach the mod settings service. Close this page and open Settings again.</div>
+  <div class="panel">
+    <div class="row">
+      <div class="row-main">
+        <div class="row-label" data-i18n="enabledL">Enable window switcher</div>
+        <div class="row-sub" data-i18n="enabledD">When off, the shortcut does nothing inside the game</div>
+      </div>
+      <label class="ct-switch-label">
+        <input type="checkbox" class="ct-switch-input" role="switch" data-setting="enabled" aria-label="Enable window switcher" data-i18n-aria="enabledL">
+        <span class="ct-switch" aria-hidden="true"><span class="ct-knob"></span></span>
+      </label>
+    </div>
+    <div class="row">
+      <div class="row-main">
+        <div class="row-label" data-i18n="overlayL">Show switcher overlay</div>
+        <div class="row-sub" data-i18n="overlayD">When off, the shortcut still works but the overlay is hidden</div>
+      </div>
+      <label class="ct-switch-label">
+        <input type="checkbox" class="ct-switch-input" role="switch" data-setting="showOverlay" aria-label="Show switcher overlay" data-i18n-aria="overlayL">
+        <span class="ct-switch" aria-hidden="true"><span class="ct-knob"></span></span>
+      </label>
+    </div>
+    <div class="row">
+      <div class="row-main">
+        <div class="row-label" data-i18n="minL">Include minimized windows</div>
+        <div class="row-sub" data-i18n="minD">Also list minimized in-game windows in the switcher</div>
+      </div>
+      <label class="ct-switch-label">
+        <input type="checkbox" class="ct-switch-input" role="switch" data-setting="includeMinimized" aria-label="Include minimized windows" data-i18n-aria="minL">
+        <span class="ct-switch" aria-hidden="true"><span class="ct-knob"></span></span>
+      </label>
+    </div>
+    <div class="row">
+      <div class="row-main">
+        <div class="row-label" data-i18n="hotkeyL">Switch shortcut</div>
+        <div class="row-sub" data-i18n="hotkeyD">Hold to cycle through windows, release the modifier to confirm, Esc to cancel</div>
+      </div>
+      <div class="hotkey-control">
+        <button type="button" class="hotkey-btn" id="hotkeyBtn" aria-label="Switch shortcut, click and then press the new key combination" data-i18n-aria="hotkeyAria"></button>
+        <button type="button" class="link-btn" id="resetHotkeyBtn" title="Restore the default shortcut Ctrl+Tab" data-i18n-title="resetTitle" data-i18n="reset">Reset to default</button>
+      </div>
+    </div>
+  </div>
+  <div class="status-line">
+    <span class="msg" id="msg" data-i18n="idle">Click the shortcut button to record a new combination. Changes apply and save immediately.</span>
+  </div>
+  <div class="hint" data-i18n="hint">The shortcut must include at least one of Ctrl / Alt / Win, or use F1–F12; Shift is optional. A single regular key or a modifier-only combination is not supported.</div>
+  <div class="hint" data-i18n="reserved">Alt+Tab, Win+D and Win+Tab are reserved by the system and cannot be used as the switch shortcut.</div>
+</div>
+
+<script src="i18n.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var I18N = window.HHCtrlTabI18n || null;
+  var locale = "en";
+  var localeApplied = false;
+
+  function t(key, vars) {
+    if (I18N) return I18N.translate(locale, key, vars);
+    return key;
+  }
+
+  var DEFAULTS = {
+    enabled: true,
+    showOverlay: true,
+    includeMinimized: true,
+    hotkey: "Ctrl+Tab"
+  };
+  var MODIFIER_LABELS = { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win" };
+
+  var KEY_ALIASES = {
+    "space": "Space", "spacebar": "Space", " ": "Space",
+    "tab": "Tab", "enter": "Enter", "return": "Enter", "backspace": "Backspace",
+    "delete": "Delete", "del": "Delete", "insert": "Insert", "home": "Home", "end": "End",
+    "pageup": "PageUp", "pagedown": "PageDown", "esc": "Escape", "escape": "Escape",
+    "up": "ArrowUp", "down": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight",
+    "arrowup": "ArrowUp", "arrowdown": "ArrowDown", "arrowleft": "ArrowLeft", "arrowright": "ArrowRight",
+    "`": "Backquote", "backquote": "Backquote", "~": "Backquote",
+    "-": "Minus", "minus": "Minus", "=": "Equal", "equal": "Equal",
+    "[": "BracketLeft", "bracketleft": "BracketLeft", "]": "BracketRight", "bracketright": "BracketRight",
+    "\\": "Backslash", "backslash": "Backslash", ";": "Semicolon", "semicolon": "Semicolon",
+    "'": "Quote", "quote": "Quote", ",": "Comma", "comma": "Comma", ".": "Period", "period": "Period",
+    "/": "Slash", "slash": "Slash"
+  };
+  var KEY_LABELS = {
+    Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]",
+    Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/",
+    Space: "Space", Tab: "Tab", Enter: "Enter", Backspace: "Backspace", Delete: "Delete",
+    Insert: "Insert", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
+    ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Escape: "Esc"
+  };
+
+  function normalizeKeyToken(token) {
+    if (token === null || token === undefined) return null;
+    var t = String(token).trim();
+    if (!t) return null;
+    var lower = t.toLowerCase();
+    if (KEY_ALIASES[lower]) return KEY_ALIASES[lower];
+    if (/^f([1-9]|1[0-9]|2[0-4])$/.test(lower)) return "F" + lower.slice(1);
+    if (/^[a-z]$/.test(lower)) return lower;
+    if (/^[0-9]$/.test(lower)) return lower;
+    return null;
+  }
+
+  function keyTokenFromEvent(e) {
+    var code = e.code || "";
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    var codeMap = {
+      Backquote: "Backquote", Minus: "Minus", Equal: "Equal", BracketLeft: "BracketLeft",
+      BracketRight: "BracketRight", Backslash: "Backslash", Semicolon: "Semicolon", Quote: "Quote",
+      Comma: "Comma", Period: "Period", Slash: "Slash", Space: "Space", Tab: "Tab",
+      Enter: "Enter", NumpadEnter: "Enter", Backspace: "Backspace", Delete: "Delete",
+      Insert: "Insert", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
+      ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight"
+    };
+    if (codeMap[code]) return codeMap[code];
+    if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+    var key = e.key || "";
+    if (key.length === 1) {
+      var lower = key.toLowerCase();
+      if (KEY_ALIASES[lower]) return KEY_ALIASES[lower];
+      if (/^[a-z0-9]$/.test(lower)) return lower;
+    }
+    return normalizeKeyToken(key);
+  }
+
+  function parseHotkey(str) {
+    if (typeof str !== "string") return null;
+    var parts = str.split("+").map(function (p) { return p.trim(); }).filter(Boolean);
+    var mods = { ctrl: false, alt: false, shift: false, meta: false };
+    var key = null;
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i].toLowerCase();
+      if (p === "ctrl" || p === "control") mods.ctrl = true;
+      else if (p === "alt" || p === "option") mods.alt = true;
+      else if (p === "shift") mods.shift = true;
+      else if (p === "meta" || p === "win" || p === "cmd" || p === "command" || p === "super") mods.meta = true;
+      else {
+        var k = normalizeKeyToken(parts[i]);
+        if (k) key = k;
+      }
+    }
+    if (!key) return null;
+    return { ctrl: mods.ctrl, alt: mods.alt, shift: mods.shift, meta: mods.meta, key: key };
+  }
+
+  function isReservedHotkey(hk) {
+    if (!hk || !hk.key) return false;
+    if (hk.key === "Tab") {
+      var altTab = hk.alt && !hk.ctrl && !hk.shift && !hk.meta;
+      var winTab = hk.meta && !hk.ctrl && !hk.alt && !hk.shift;
+      return !!(altTab || winTab);
+    }
+    if (hk.key === "d") {
+      return !!(hk.meta && !hk.ctrl && !hk.alt && !hk.shift);
+    }
+    return false;
+  }
+
+  function isValidHotkey(hk) {
+    if (!hk || !hk.key) return false;
+    if (isReservedHotkey(hk)) return false;
+    var isFn = /^F([1-9]|1[0-9]|2[0-4])$/.test(hk.key);
+    return !!(hk.ctrl || hk.alt || hk.meta || isFn);
+  }
+
+  function formatHotkey(hk) {
+    var parts = [];
+    if (hk.ctrl) parts.push(MODIFIER_LABELS.ctrl);
+    if (hk.alt) parts.push(MODIFIER_LABELS.alt);
+    if (hk.shift) parts.push(MODIFIER_LABELS.shift);
+    if (hk.meta) parts.push(MODIFIER_LABELS.meta);
+    var key = hk.key;
+    var label;
+    if (KEY_LABELS[key]) label = KEY_LABELS[key];
+    else if (key.length === 1) label = key.toUpperCase();
+    else label = key;
+    parts.push(label);
+    return parts.join("+");
+  }
+
+  function splitCombo(combo) {
+    return combo.split("+").filter(Boolean);
+  }
+
+  // The mod's renderer (mod.js) is always running in the parent window and
+  // answers these messages through ModSettings. This avoids depending on the
+  // game's window.HackhubSDK iframe bridge (only attached when ContentSDK mods
+  // are loaded). All messages are tagged so unrelated postMessages are ignored.
+  var MSG_SOURCE = "hh-ctrl-tab-settings";
+  var store = {
+    enabled: DEFAULTS.enabled,
+    showOverlay: DEFAULTS.showOverlay,
+    includeMinimized: DEFAULTS.includeMinimized,
+    hotkey: DEFAULTS.hotkey
+  };
+  var bridgeLoaded = false;
+  var retryTimer = null;
+  var retryCount = 0;
+
+  function postToParent(msg) {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(Object.assign({ source: MSG_SOURCE }, msg), "*");
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function requestValues() {
+    postToParent({ type: "ready" });
+  }
+
+  function getSetting(key) {
+    if (key === "hotkey") {
+      var hk = parseHotkey(store.hotkey);
+      return hk && isValidHotkey(hk) ? formatHotkey(hk) : DEFAULTS.hotkey;
+    }
+    return store[key] !== false;
+  }
+
+  function setSetting(key, value) {
+    if (!bridgeLoaded) showBridgeWarn();
+    var prev = store[key];
+    store[key] = value;
+    if (!postToParent({ type: "set", key: key, value: value })) {
+      store[key] = prev;
+      showBridgeWarn();
+      return false;
+    }
+    return true;
+  }
+
+  function applyValues(values) {
+    if (!values || typeof values !== "object") return;
+    if (typeof values.locale === "string") applyLocale(values.locale);
+    if (values.ui && typeof values.ui === "object") {
+      var ui = values.ui;
+      var rootStyle = document.documentElement.style;
+      if (ui.u) rootStyle.setProperty("--hh-u", Number(ui.u) + "px");
+      if (ui.accent) rootStyle.setProperty("--hh-accent", ui.accent);
+      if (ui.onAccent) rootStyle.setProperty("--hh-on-accent", ui.onAccent);
+      if (ui.surface3) rootStyle.setProperty("--hh-surface-3", ui.surface3);
+      if (ui.borderStrong) rootStyle.setProperty("--hh-border-strong", ui.borderStrong);
+      if (ui.textMuted) rootStyle.setProperty("--hh-text-muted", ui.textMuted);
+      if (ui.focus) rootStyle.setProperty("--hh-focus", ui.focus);
+    }
+    store.enabled = values.enabled !== false;
+    store.showOverlay = values.showOverlay !== false;
+    store.includeMinimized = values.includeMinimized !== false;
+    var hk = parseHotkey(values.hotkey);
+    store.hotkey = hk && isValidHotkey(hk) ? formatHotkey(hk) : DEFAULTS.hotkey;
+    if (!recording) {
+      currentHotkey = store.hotkey;
+      renderHotkeyChips(currentHotkey);
+    }
+    var switches = document.querySelectorAll(".ct-switch-input[data-setting]");
+    for (var i = 0; i < switches.length; i++) {
+      var el = switches[i];
+      el.checked = getSetting(el.getAttribute("data-setting")) !== false;
+    }
+    if (!bridgeLoaded) {
+      bridgeLoaded = true;
+      if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+      if (bridgeWarn) bridgeWarn.style.display = "none";
+    }
+  }
+
+  var msgEl, hotkeyBtn, resetBtn, bridgeWarn;
+  var recording = false;
+  var currentHotkey = DEFAULTS.hotkey;
+  var msgTimer = null;
+  var savedTimer = null;
+  var heldMods = null;
+
+  function applyStaticText() {
+    var nodes = document.querySelectorAll("[data-i18n]");
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].textContent = t(nodes[i].getAttribute("data-i18n"));
+    }
+    var arias = document.querySelectorAll("[data-i18n-aria]");
+    for (var j = 0; j < arias.length; j++) {
+      arias[j].setAttribute("aria-label", t(arias[j].getAttribute("data-i18n-aria")));
+    }
+    var titles = document.querySelectorAll("[data-i18n-title]");
+    for (var k = 0; k < titles.length; k++) {
+      titles[k].setAttribute("title", t(titles[k].getAttribute("data-i18n-title")));
+    }
+    document.title = t("title");
+  }
+
+  function applyLocale(next) {
+    if (!I18N) return;
+    var code = I18N.normalizeLocale(next);
+    if (localeApplied && code === locale) return;
+    locale = code;
+    localeApplied = true;
+    var langTag = code === "zh-cn" ? "zh-CN" : code === "zh-tw" ? "zh-TW" : code === "pt-br" ? "pt-BR" : code;
+    document.documentElement.lang = langTag;
+    document.documentElement.dir = I18N.isRtl(code) ? "rtl" : "ltr";
+    applyStaticText();
+    if (recording) {
+      renderRecordingPreview(heldMods);
+    } else if (msgEl) {
+      if (msgTimer) { clearTimeout(msgTimer); msgTimer = null; }
+      setMsg(t("idle"), "");
+    }
+  }
+
+  function setMsg(text, kind) {
+    if (!msgEl) return;
+    msgEl.textContent = text;
+    msgEl.className = "msg" + (kind ? " " + kind : "");
+    if (msgTimer) { clearTimeout(msgTimer); msgTimer = null; }
+    if (kind === "ok") {
+      msgTimer = setTimeout(function () {
+        if (msgEl) {
+          msgEl.textContent = t("idle");
+          msgEl.className = "msg";
+        }
+      }, 2600);
+    } else if (kind === "err") {
+      msgTimer = setTimeout(function () {
+        if (msgEl && !recording) {
+          msgEl.textContent = t("idle");
+          msgEl.className = "msg";
+        }
+      }, 3200);
+    }
+  }
+
+  function showBridgeWarn() {
+    if (bridgeWarn) bridgeWarn.style.display = "block";
+  }
+
+  function renderHotkeyChips(combo) {
+    if (!hotkeyBtn) return;
+    hotkeyBtn.classList.remove("recording");
+    hotkeyBtn.innerHTML = "";
+    var parts = splitCombo(combo);
+    for (var i = 0; i < parts.length; i++) {
+      if (i > 0) {
+        var plus = document.createElement("span");
+        plus.className = "plus";
+        plus.textContent = "+";
+        hotkeyBtn.appendChild(plus);
+      }
+      var kbd = document.createElement("kbd");
+      kbd.textContent = parts[i];
+      hotkeyBtn.appendChild(kbd);
+    }
+  }
+
+  function renderRecordingPreview(mods) {
+    if (!hotkeyBtn) return;
+    heldMods = mods ? {
+      ctrl: !!mods.ctrl,
+      alt: !!mods.alt,
+      shift: !!mods.shift,
+      meta: !!mods.meta
+    } : null;
+    hotkeyBtn.classList.add("recording");
+    hotkeyBtn.innerHTML = "";
+    var parts = [];
+    if (mods && mods.ctrl) parts.push("Ctrl");
+    if (mods && mods.alt) parts.push("Alt");
+    if (mods && mods.shift) parts.push("Shift");
+    if (mods && mods.meta) parts.push("Win");
+    for (var i = 0; i < parts.length; i++) {
+      if (i > 0) {
+        var plus = document.createElement("span");
+        plus.className = "plus";
+        plus.textContent = "+";
+        hotkeyBtn.appendChild(plus);
+      }
+      var kbd = document.createElement("kbd");
+      kbd.textContent = parts[i];
+      hotkeyBtn.appendChild(kbd);
+    }
+    if (parts.length > 0) {
+      var plus2 = document.createElement("span");
+      plus2.className = "plus";
+      plus2.textContent = "+";
+      hotkeyBtn.appendChild(plus2);
+    }
+    var prompt = document.createElement("span");
+    prompt.className = "prompt";
+    prompt.appendChild(document.createTextNode(t("recPrompt")));
+    var blink = document.createElement("span");
+    blink.className = "blink";
+    blink.textContent = "…";
+    prompt.appendChild(blink);
+    hotkeyBtn.appendChild(prompt);
+  }
+
+  function startRecording() {
+    recording = true;
+    renderRecordingPreview(null);
+    setMsg(t("recording"), "");
+    try { hotkeyBtn.focus(); } catch (e) {}
+  }
+
+  function stopRecording() {
+    recording = false;
+    heldMods = null;
+    renderHotkeyChips(currentHotkey);
+  }
+
+  function onRecordKeyDown(e) {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    var key = e.key || "";
+    if (key === "Escape" || e.code === "Escape") {
+      stopRecording();
+      setMsg(t("cancelled"), "");
+      return;
+    }
+    // Pure modifier key: just show the held modifiers while waiting for the main key.
+    if (key === "Control" || key === "Alt" || key === "Shift" || key === "Meta" || key === "OS" ||
+        e.code === "ControlLeft" || e.code === "ControlRight" || e.code === "AltLeft" || e.code === "AltRight" ||
+        e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "MetaLeft" || e.code === "MetaRight") {
+      renderRecordingPreview({ ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+      return;
+    }
+
+    var token = keyTokenFromEvent(e);
+    var hk = { ctrl: !!e.ctrlKey, alt: !!e.altKey, shift: !!e.shiftKey, meta: !!e.metaKey, key: token };
+    if (!token) {
+      hotkeyBtn.classList.remove("shake");
+      void hotkeyBtn.offsetWidth;
+      hotkeyBtn.classList.add("shake");
+      setMsg(t("unsupported"), "err");
+      renderRecordingPreview({ ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+      return;
+    }
+    if (isReservedHotkey(hk)) {
+      hotkeyBtn.classList.remove("shake");
+      void hotkeyBtn.offsetWidth;
+      hotkeyBtn.classList.add("shake");
+      setMsg(t("reserved"), "err");
+      renderRecordingPreview({ ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+      return;
+    }
+    if (!isValidHotkey(hk)) {
+      hotkeyBtn.classList.remove("shake");
+      void hotkeyBtn.offsetWidth;
+      hotkeyBtn.classList.add("shake");
+      setMsg(t("needMod"), "err");
+      renderRecordingPreview({ ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+      return;
+    }
+
+    var combo = formatHotkey(hk);
+    if (setSetting("hotkey", combo)) {
+      currentHotkey = combo;
+      recording = false;
+      heldMods = null;
+      renderHotkeyChips(combo);
+      setMsg(t("saved", { combo: combo.replace(/\+/g, " + ") }), "ok");
+    } else {
+      recording = false;
+      heldMods = null;
+      renderHotkeyChips(currentHotkey);
+    }
+  }
+
+  function onRecordKeyUp(e) {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Control" || e.key === "Alt" || e.key === "Shift" || e.key === "Meta") {
+      renderRecordingPreview({ ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
+    }
+  }
+
+  function initToggles() {
+    var switches = document.querySelectorAll(".ct-switch-input[data-setting]");
+    for (var i = 0; i < switches.length; i++) {
+      (function (el) {
+        var key = el.getAttribute("data-setting");
+        el.checked = getSetting(key) !== false;
+        el.addEventListener("change", function () {
+          var next = el.checked;
+          if (setSetting(key, next)) {
+            setMsg(t("savedSimple"), "ok");
+          } else {
+            el.checked = getSetting(key) !== false;
+          }
+        });
+      })(switches[i]);
+    }
+  }
+
+  function init() {
+    msgEl = document.getElementById("msg");
+    hotkeyBtn = document.getElementById("hotkeyBtn");
+    resetBtn = document.getElementById("resetHotkeyBtn");
+    bridgeWarn = document.getElementById("bridgeWarn");
+
+    applyLocale("en");
+    initToggles();
+
+    currentHotkey = getSetting("hotkey");
+    var parsed = parseHotkey(currentHotkey);
+    if (!parsed || !isValidHotkey(parsed)) currentHotkey = DEFAULTS.hotkey;
+    renderHotkeyChips(currentHotkey);
+
+    hotkeyBtn.addEventListener("click", function (e) {
+      e.preventDefault();
+      if (!recording) startRecording();
+    });
+    resetBtn.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      recording = false;
+      if (setSetting("hotkey", DEFAULTS.hotkey)) {
+        currentHotkey = DEFAULTS.hotkey;
+        renderHotkeyChips(currentHotkey);
+        setMsg(t("restored", { combo: DEFAULTS.hotkey.replace(/\+/g, " + ") }), "ok");
+      }
+    });
+
+    document.addEventListener("keydown", onRecordKeyDown, true);
+    document.addEventListener("keyup", onRecordKeyUp, true);
+
+    window.addEventListener("message", onBridgeMessage);
+
+    // Keep the UI in sync if another tab/window changes the same setting store.
+    window.addEventListener("focus", function () {
+      if (recording) return;
+      requestValues();
+    });
+  }
+
+  function onBridgeMessage(ev) {
+    var d = ev && ev.data;
+    if (!d || typeof d !== "object" || d.source !== MSG_SOURCE) return;
+    if (d.type === "values") {
+      applyValues(d.values);
+    } else if (d.type === "saved") {
+      if (d.key === "hotkey") {
+        var hk = parseHotkey(d.value);
+        if (hk && isValidHotkey(hk)) {
+          store.hotkey = formatHotkey(hk);
+          if (!recording) {
+            currentHotkey = store.hotkey;
+            renderHotkeyChips(currentHotkey);
+          }
+        }
+      } else if (typeof store[d.key] === "boolean") {
+        store[d.key] = d.value !== false;
+      }
+    } else if (d.type === "error") {
+      if (d.code === "invalid_hotkey") setMsg(t("invalidHotkey"), "err");
+      else if (d.code === "reserved_hotkey") setMsg(t("reserved"), "err");
+      else if (d.code === "unknown_setting") setMsg(t("unknownSetting"), "err");
+      else setMsg(t("saveFailed", { message: d.message || t("saveFailedGeneric") }), "err");
+      requestValues();
+    }
+  }
+
+  function retryBridge() {
+    if (bridgeLoaded) return;
+    retryCount++;
+    if (retryCount >= 40) {
+      showBridgeWarn();
+      return;
+    }
+    requestValues();
+    retryTimer = setTimeout(retryBridge, 50);
+  }
+
+  init();
+  requestValues();
+  retryTimer = setTimeout(retryBridge, 50);
+})();
+</script>
+</body>
+</html>
