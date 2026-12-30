@@ -1,4 +1,4 @@
-# HackHub Ctrl+Tab 窗口切换模组 v1.3.2
+# HackHub Ctrl+Tab 窗口切换模组 v1.4.0
 
 ![Ctrl+Tab Window Switcher 封面](cover.png)
 
