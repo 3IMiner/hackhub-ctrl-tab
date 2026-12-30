@@ -48,7 +48,7 @@ const MOD_TAG = "[hackhub-ctrl-tab]";
 const OVERLAY_ID = "hh-ctrl-tab-switcher";
 const STYLE_ID = "hh-ctrl-tab-switcher-style";
 const GLOBAL_FLAG = "__HH_CTRL_TAB_MOD__";
-const VERSION = "1.3.0";
+const VERSION = "1.3.1";
 const DEFAULT_HOTKEY = "Ctrl+Tab";
 const DEFAULT_DESKTOP_HOTKEY = "Alt+D";
 const SETTINGS_MSG_SOURCE = "hh-ctrl-tab-settings";
@@ -677,13 +677,6 @@ function ensureStyles() {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   max-width: 100%; text-align: center; line-height: 1.3;
 }
-#${OVERLAY_ID} .hh-ct-badge {
-  font-size: 10px; line-height: 1; color: var(--ct-text-dim, #9ab0d8);
-}
-#${OVERLAY_ID} .hh-ct-foot {
-  text-align: center; line-height: 1.3;
-  color: var(--ct-text-dim, #8fa4c8);
-}
 #${OVERLAY_ID} .hh-ct-heading { display: none; }
 #${OVERLAY_ID} .hh-ct-label { display: none; }
 #${OVERLAY_ID} .hh-ct-bgblur { display: none; }
@@ -762,7 +755,6 @@ function ensureStyles() {
 }
 #${OVERLAY_ID}.hh-ct-doors .hh-ct-icon { width: 40px; height: 40px; }
 #${OVERLAY_ID}.hh-ct-doors .hh-ct-name { font-size: 12.5px; max-width: 132px; }
-#${OVERLAY_ID}.hh-ct-doors .hh-ct-foot { margin-top: 10px; font-size: 11px; }
 
 /* ---------------- PearOS (macOS style) ---------------- */
 #${OVERLAY_ID}.hh-ct-pearos { background: transparent; }
@@ -786,12 +778,6 @@ function ensureStyles() {
 }
 #${OVERLAY_ID}.hh-ct-pearos .hh-ct-icon { width: 54px; height: 54px; }
 #${OVERLAY_ID}.hh-ct-pearos .hh-ct-name { display: none; }
-#${OVERLAY_ID}.hh-ct-pearos .hh-ct-badge {
-  position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%);
-  width: 4px; height: 4px; border-radius: 50%; font-size: 0; overflow: hidden;
-  color: transparent; background: var(--ct-text, #fff);
-}
-#${OVERLAY_ID}.hh-ct-pearos .hh-ct-foot { display: none; }
 #${OVERLAY_ID}.hh-ct-pearos .hh-ct-label {
   display: block; margin-top: 14px; padding: 5px 16px;
   border-radius: 999px;
@@ -839,7 +825,6 @@ function ensureStyles() {
 }
 #${OVERLAY_ID}.hh-ct-rabbitos .hh-ct-icon { width: 56px; height: 56px; }
 #${OVERLAY_ID}.hh-ct-rabbitos .hh-ct-name { font-size: 13px; max-width: 108px; font-weight: 500; }
-#${OVERLAY_ID}.hh-ct-rabbitos .hh-ct-foot { margin-top: 10px; font-size: 11px; opacity: 0.9; }
 
 /* Light-scheme fine tuning */
 #${OVERLAY_ID}.hh-ct-light .hh-ct-panel { box-shadow: 0 22px 56px rgba(0, 0, 0, 0.20), 0 2px 10px rgba(0, 0, 0, 0.10); }
@@ -859,15 +844,6 @@ function ensureStyles() {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ct-text, #fff) 12%, transparent),
     0 0 0 2px color-mix(in srgb, var(--ct-accent, #4cc2ff) 85%, transparent);
 }
-#${OVERLAY_ID}.hh-ct-has-previews .hh-ct-badge {
-  position: absolute; top: 8px; left: 8px; right: auto; bottom: auto; z-index: 2;
-  width: auto; height: auto; max-width: calc(100% - 16px);
-  transform: none; padding: 2px 7px; border-radius: 999px;
-  background: rgba(0, 0, 0, 0.58); color: #fff;
-  font-size: 10px; line-height: 1.25; text-align: center;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-}
 /* Doors / Windows 11 */
 #${OVERLAY_ID}.hh-ct-doors.hh-ct-has-previews .hh-ct-panel { padding: 12px 12px 8px; max-width: min(92vw, 1080px); }
 #${OVERLAY_ID}.hh-ct-doors.hh-ct-has-previews .hh-ct-tile { width: 204px; padding: 7px 7px 10px; gap: 8px; }
@@ -880,12 +856,6 @@ function ensureStyles() {
 }
 #${OVERLAY_ID}.hh-ct-pearos.hh-ct-has-previews .hh-ct-thumb { width: 160px; height: 100px; border-radius: 10px; }
 #${OVERLAY_ID}.hh-ct-pearos.hh-ct-has-previews .hh-ct-name { display: block; font-size: 12px; }
-#${OVERLAY_ID}.hh-ct-pearos.hh-ct-has-previews .hh-ct-badge {
-  top: 9px; left: 9px; right: auto; bottom: auto; width: auto; height: auto;
-  transform: none; font-size: 10px; color: #fff;
-  background: rgba(0, 0, 0, 0.58); border-radius: 999px; padding: 2px 7px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 18px);
-}
 #${OVERLAY_ID}.hh-ct-pearos.hh-ct-has-previews .hh-ct-label { margin-top: 10px; }
 /* RabbitOS / GNOME */
 #${OVERLAY_ID}.hh-ct-rabbitos.hh-ct-has-previews .hh-ct-tile { width: 188px; padding: 8px 8px 12px; gap: 8px; }
@@ -1434,8 +1404,6 @@ function renderOverlay() {
   if (!state || cfg("showOverlay", true) === false) return;
   const ov = getOverlay();
   const theme = state.theme || resolveTheme(state.programs[state.index]);
-  const hk = state.hotkey || getHotkey();
-  const combo = formatHotkey(hk);
   const showPreviews = cfg("showPreviews", true) !== false;
   ov.className = `hh-ct-${theme.id} hh-ct-${theme.scheme}` + (showPreviews ? " hh-ct-has-previews" : "");
   ov.setAttribute("data-hh-theme", theme.id);
@@ -1448,27 +1416,22 @@ function renderOverlay() {
     const active = i === state.index ? " active" : "";
     const icon = getIcon(p);
     const iconHtml = icon ? icon.outerHTML : `<span style="font-size:24px">🗔</span>`;
-    const badge = p.minimized ? `<div class="hh-ct-badge">${overlayT("min")}</div>` : "";
     if (showPreviews) {
       return `<div class="hh-ct-tile${active}" data-index="${i}">
         <div class="hh-ct-thumb"><div class="hh-ct-thumb-icon">${iconHtml}</div></div>
         <div class="hh-ct-caption"><span class="hh-ct-appicon">${iconHtml}</span><span class="hh-ct-name"></span></div>
-        ${badge}
       </div>`;
     }
     return `<div class="hh-ct-tile${active}" data-index="${i}">
       <div class="hh-ct-icon">${iconHtml}</div>
       <div class="hh-ct-name"></div>
-      ${badge}
     </div>`;
   }).join("");
 
   const rtl = isRtlLocale(currentLocale) ? ' dir="rtl"' : "";
   ov.innerHTML = `<div class="hh-ct-wrap"${rtl}>
     <div class="hh-ct-panel">
-      <div class="hh-ct-heading">HackHub · ${combo}</div>
       <div class="hh-ct-grid">${tiles}</div>
-      <div class="hh-ct-foot">${overlayT("foot", { combo, commit: hotkeyCommitHint(hk) })}</div>
     </div>
     <div class="hh-ct-label"></div>
   </div>`;
@@ -1615,35 +1578,43 @@ function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/* Bring one minimized window back through the game's own taskbar / dock path.
+ * A minimized window's surface has visible=false, so dispatching pointerdown
+ * on its animator (what focusProgram does) is ignored by the window handler.
+ * Clicking the app's taskbar button restores a single-window app directly; for
+ * a multi-window app it opens the native window list and we click the entry
+ * that matches this window's position among that app's .program nodes. */
+async function restoreDesktopWindow(el) {
+  if (!el || !el.isConnected || !isMinimizedWindowEl(el)) return false;
+  const app = el.getAttribute("data-app") || "";
+  const allForApp = appWindowElements(app);
+  const index = allForApp.indexOf(el);
+  if (index < 0) return false;
+  const btn = findTaskbarAppButton(app);
+  if (!btn) return false;
+  if (allForApp.length <= 1) {
+    try { btn.click(); } catch (e) {}
+    for (let i = 0; i < 14 && isMinimizedWindowEl(el); i++) await sleepMs(25);
+  } else {
+    try { btn.click(); } catch (e) {}
+    let items = [];
+    for (let i = 0; i < 12; i++) {
+      await sleepMs(25);
+      items = visibleWindowListItems();
+      if (items.length >= allForApp.length) break;
+    }
+    if (index < items.length) {
+      try { items[index].click(); } catch (e) {}
+      for (let i = 0; i < 14 && isMinimizedWindowEl(el); i++) await sleepMs(25);
+    }
+  }
+  return !isMinimizedWindowEl(el);
+}
+
 async function restoreDesktopWindows(targets) {
   let restored = 0;
   for (const el of targets) {
-    if (!el || !el.isConnected || !isMinimizedWindowEl(el)) continue;
-    const app = el.getAttribute("data-app") || "";
-    const allForApp = appWindowElements(app);
-    const index = allForApp.indexOf(el);
-    if (index < 0) continue;
-    const btn = findTaskbarAppButton(app);
-    if (!btn) continue;
-    if (allForApp.length <= 1) {
-      try { btn.click(); } catch (e) {}
-      await sleepMs(50);
-      if (isMinimizedWindowEl(el)) await sleepMs(80);
-      if (!isMinimizedWindowEl(el)) restored++;
-    } else {
-      try { btn.click(); } catch (e) {}
-      let items = [];
-      for (let i = 0; i < 12; i++) {
-        await sleepMs(25);
-        items = visibleWindowListItems();
-        if (items.length >= allForApp.length) break;
-      }
-      if (index < items.length) {
-        try { items[index].click(); } catch (e) {}
-        await sleepMs(70);
-        if (!isMinimizedWindowEl(el)) restored++;
-      }
-    }
+    if (await restoreDesktopWindow(el)) restored++;
   }
   log("desktop restored:", restored, "window(s)");
 }
@@ -1708,8 +1679,22 @@ function commitSwitch() {
   if (!state) return;
   const chosen = state.programs[state.index];
   hideOverlay();
-  if (chosen) {
-    log("focusing", chosen.app, getTitle(chosen));
+  if (!chosen) return;
+  log("focusing", chosen.app, getTitle(chosen));
+  if (chosen.minimized || isMinimizedWindowEl(chosen.el)) {
+    log("restoring minimized window", chosen.app, getTitle(chosen));
+    restoreDesktopWindow(chosen.el)
+      .then((ok) => {
+        if (!ok) {
+          log("restore minimized window failed", chosen.app, getTitle(chosen));
+          return;
+        }
+        log("restored minimized window", chosen.app, getTitle(chosen));
+        // Make sure the restored window is raised and focused.
+        focusProgram(chosen);
+      })
+      .catch((e) => log("restore minimized window failed", String((e && e.message) || e)));
+  } else {
     focusProgram(chosen);
   }
 }

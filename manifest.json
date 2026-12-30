@@ -1,7 +1,7 @@
 {
   "id": "hackhub-ctrl-tab",
   "name": "Ctrl+Tab Window Switcher",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "author": "3IMiner",
   "description": "Press Ctrl+Tab (or a customizable hotkey) to switch between in-game HackHub windows with a theme-aware switcher overlay (Windows 11 Doors / macOS PearOS / Linux RabbitOS styles). Each window shows a live content thumbnail; hover and click a card with the mouse to focus it. Press Alt+D (customizable) to minimize every window and return to the desktop, and press it again to restore the previous windows like Win+D. Localised in all 29 HackHub languages. Active only while the game is focused; no global hook or helper required.",
   "apiVersion": 2,
