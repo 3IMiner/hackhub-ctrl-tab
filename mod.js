@@ -48,7 +48,7 @@ const MOD_TAG = "[hackhub-ctrl-tab]";
 const OVERLAY_ID = "hh-ctrl-tab-switcher";
 const STYLE_ID = "hh-ctrl-tab-switcher-style";
 const GLOBAL_FLAG = "__HH_CTRL_TAB_MOD__";
-const VERSION = "1.3.1";
+const VERSION = "1.3.2";
 const DEFAULT_HOTKEY = "Ctrl+Tab";
 const DEFAULT_DESKTOP_HOTKEY = "Alt+D";
 const SETTINGS_MSG_SOURCE = "hh-ctrl-tab-settings";
@@ -1345,14 +1345,9 @@ function updateOverlaySelection() {
 function bindOverlayEvents(ov) {
   if (ov.__hhCtBound) return;
   ov.__hhCtBound = true;
-  ov.addEventListener("pointermove", (e) => {
-    if (!state) return;
-    const tile = overlayTileFromEvent(e);
-    if (tile) {
-      const i = Number.parseInt(tile.getAttribute("data-index"), 10);
-      if (Number.isFinite(i)) setActiveIndex(i);
-    }
-  });
+  // Hovering the mouse over a card must never change the selection: while the
+  // switcher is open, only the keyboard (Ctrl+Tab cycling) moves the active
+  // card, and only a left click on a card commits to that card.
   ov.addEventListener("pointerdown", (e) => {
     if (!state) return;
     e.stopPropagation();
